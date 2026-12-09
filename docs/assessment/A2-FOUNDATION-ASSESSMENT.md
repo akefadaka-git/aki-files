@@ -4,7 +4,7 @@
 **Repository:** akefadaka-git/aki-files  
 **Default branch:** main  
 **Assessment type:** Read-only repository, GitHub, and official Android toolchain inspection  
-**Status:** Repository inspection complete; toolchain candidate identified; reproducible build validation awaits A3 scaffold.
+**Status:** Repository inspection complete; initial candidate was corrected during A3 CI based on artifact resolution; reproducible build validation remains in progress.
 
 ## 1. Executive result
 
@@ -56,17 +56,17 @@ Official Android documentation available on the assessment date reports:
 
 | Component | Recommended A3 candidate | Evidence / qualification |
 |---|---|---|
-| Android Gradle Plugin | 9.6.0 | Official AGP 9.6 release notes |
-| Gradle wrapper | 9.8.2 | AGP 9.6 minimum/default Gradle |
+| Android Gradle Plugin | 9.5.1 | Stable release; AGP 9.5.1 was not yet published as a stable artifact when A3 CI attempted resolution |
+| Gradle distribution | 9.6.0 | AGP 9.5 minimum/default Gradle |
 | JDK | 17 | AGP 9.6 minimum/default JDK |
-| Kotlin Gradle Plugin | 2.4.10 | Within AGP 9.6 supported range (2.2.10+); Compose compiler plugin must match Kotlin |
+| Kotlin Gradle Plugin | 2.4.10 | Shown in current Android AGP setup guidance with AGP 9.5; Compose compiler plugin matches Kotlin |
 | Compose compiler plugin | 2.4.10 | Official Compose setup uses the Kotlin-matched compiler plugin |
 | Compose BOM | 2026.12.00 | Current Compose setup documentation |
-| compileSdk | 37 | AGP 9.6 supports API 37; Compose docs identify API 37 support in current stack |
+| compileSdk | 37 | AGP 9.5 supports API 37; SDK package is `platforms;android-37.0` |
 | targetSdk | 36 minimum for initial Play submission | Google Play requires API 36+ for new apps and updates from 31 August 2026; recheck at release |
 | minSdk | 28 provisional | Product baseline only; validate library support and device analytics before final commitment |
 
-This is a compatibility candidate, not a tested build. AGP 9.6 introduces built-in Kotlin behavior and KGP resolution changes; A3 must keep the Kotlin/Compose compiler plugins aligned and verify every selected plugin against AGP 9.6.0. Do not silently downgrade individual plugins to resolve incompatibilities; record a version decision and test the complete graph.
+This is a compatibility candidate, not a tested build. A3 CI confirmed that AGP 9.6.0 could not be resolved as a stable plugin artifact, so the implementation pins AGP 9.5.1 and Gradle 9.6.0. Kotlin 2.4.10 and its matching Compose compiler plugin follow current Android setup guidance for AGP 9.5. The complete graph still requires clean CI validation.
 
 Official references:
 - AGP 9.6.0 compatibility and Kotlin plugin behavior: https://developer.android.com/build/releases/agp-9-6-0-release-notes
