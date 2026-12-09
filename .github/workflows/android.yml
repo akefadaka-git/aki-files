@@ -29,6 +29,10 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
+      - name: Inspect Android SDK packages
+        run: |
+          command -v sdkmanager
+          sdkmanager --list | grep -E 'platforms;android-(36|37)|build-tools;3[67]\\.0\\.0' || true
       - name: Install Android platform
         run: sdkmanager --install "platforms;android-37" "build-tools;37.0.0"
       - name: Build debug APK
