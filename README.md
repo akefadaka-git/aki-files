@@ -1,2 +1,38 @@
-# aki-files
-AKI FILES is an intelligent Android file manager by Aki Tech PLC, featuring secure encrypted vault, file hiding, smart organization, universal file conversion, AI-powered search, storage optimization, document scanning, cloud backup and secure sharing.
+# AKI FILES
+
+**AKI FILES** is a privacy-first, intelligent native Android file-management platform by **Aki Tech PLC**.
+
+**Tagline:** Your Files. Your Privacy. Your Intelligence.
+
+## Product baseline
+
+- Native Android application built with Kotlin, Jetpack Compose, and Material 3.
+- Premium light and dark themes.
+- Smart file management, organization, search, and storage intelligence.
+- Encrypted private vault with Android Keystore-backed key protection.
+- Document scanning, PDF and media processing, and format conversion.
+- Hybrid AI: on-device first, optional cloud processing with explicit user consent.
+- Optional sharing, backup, and cloud integrations.
+- Free, Pro, and Business editions.
+
+Core file management and vault capabilities are designed to work offline. AI is advisory and cannot autonomously delete, move, share, or upload user files. Cloud processing and backup are opt-in.
+
+## Project status
+
+- **A1 — Product and architecture baseline:** frozen at v1.0.
+- **A2 — Repository foundation assessment:** completed; see the assessment report.
+- **A3 — Android foundation implementation:** next phase; application code and build validation have not yet started.
+
+## Project documents
+
+- [Product Requirements Document](docs/product/PRD.md)
+- [Architecture Baseline](docs/architecture/ARCHITECTURE.md)
+- [Delivery Plan and Evidence Gates](docs/delivery/PHASE-GATES.md)
+- [A2 Foundation Assessment](docs/assessment/A2-FOUNDATION-ASSESSMENT.md)
+
+## Engineering principles
+
+Privacy by default. Local-first core. Android-native storage permissions. No silent file mutations. No unconsented uploads. Every implementation phase must include exact commit SHA, build and test evidence, known limitations, and a readiness decision.
+
+**Owner:** Aki Tech PLC  
+**Repository:** https://github.com/akefadaka-git/aki-files
