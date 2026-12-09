@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
@@ -38,12 +38,34 @@ jobs:
             gradle/wrapper/gradle-wrapper.properties
           if-no-files-found: error
           retention-days: 1
+      - name: Commit generated wrapper to main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gradlew gradlew.bat gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties
+          if ! git diff --cached --quiet; then
+            git commit -m "build: add Gradle 9.6.0 wrapper"
+            git push origin HEAD:main
+          fi
+          echo "WRAPPER_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          git status --short
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
       - name: Install Android platform
         run: sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Verify checked-in wrapper commit
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          test -x ./gradlew
+          test -s gradle/wrapper/gradle-wrapper.jar
+          test -s gradle/wrapper/gradle-wrapper.properties
+          echo "Testing wrapper commit: $WRAPPER_COMMIT"
+          git rev-parse HEAD
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
       - name: Run unit tests
