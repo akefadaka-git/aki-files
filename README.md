@@ -25,7 +25,7 @@ Core file management and vault capabilities are designed to work offline. AI is 
 
 ## Build
 
-The CI workflow provisions JDK 17, Gradle 9.8.2, and Android SDK API 37 on a hosted runner. Run:
+The CI workflow provisions JDK 17, Gradle 9.6.0, and Android SDK API 37 on a hosted runner. Run:
 
 ```bash
 gradle assembleDebug
