@@ -56,20 +56,20 @@ Official Android documentation available on the assessment date reports:
 
 | Component | Recommended A3 candidate | Evidence / qualification |
 |---|---|---|
-| Android Gradle Plugin | 9.5.1 | Stable release; AGP 9.5.1 was not yet published as a stable artifact when A3 CI attempted resolution |
+| Android Gradle Plugin | 9.5.1 | Stable release; AGP 9.6.0 remained alpha (latest observed alpha04), while 9.5.1 is stable |
 | Gradle distribution | 9.6.0 | AGP 9.5 minimum/default Gradle |
-| JDK | 17 | AGP 9.6 minimum/default JDK |
+| JDK | 17 | AGP 9.5 minimum/default JDK |
 | Kotlin Gradle Plugin | 2.4.10 | Shown in current Android AGP setup guidance with AGP 9.5; Compose compiler plugin matches Kotlin |
 | Compose compiler plugin | 2.4.10 | Official Compose setup uses the Kotlin-matched compiler plugin |
-| Compose BOM | 2026.12.00 | Current Compose setup documentation |
+| Compose BOM | 2026.09.00 | Current Compose setup documentation |
 | compileSdk | 37 | AGP 9.5 supports API 37; SDK package is `platforms;android-37.0` |
 | targetSdk | 36 minimum for initial Play submission | Google Play requires API 36+ for new apps and updates from 31 August 2026; recheck at release |
 | minSdk | 28 provisional | Product baseline only; validate library support and device analytics before final commitment |
 
-This is a compatibility candidate, not a tested build. A3 CI confirmed that AGP 9.6.0 could not be resolved as a stable plugin artifact, so the implementation pins AGP 9.5.1 and Gradle 9.6.0. Kotlin 2.4.10 and its matching Compose compiler plugin follow current Android setup guidance for AGP 9.5. The complete graph still requires clean CI validation.
+This is a compatibility candidate, not a tested build. A3 CI confirmed that AGP 9.6.0 could not be resolved because it was still in alpha; the implementation therefore pins stable AGP 9.5.1 and Gradle 9.6.0. Kotlin 2.4.10 and its matching Compose compiler plugin follow current Android setup guidance for AGP 9.5. The complete graph still requires clean CI validation.
 
 Official references:
-- AGP 9.6.0 compatibility and Kotlin plugin behavior: https://developer.android.com/build/releases/agp-9-6-0-release-notes
+- AGP 9.5 compatibility and Kotlin plugin behavior: https://developer.android.com/build/releases/agp-9-5-0-release-notes
 - Compose compiler plugin and current Compose BOM: https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler
 - Google Play target API requirement: https://support.google.com/googleplay/android-developer/answer/11926878
 
