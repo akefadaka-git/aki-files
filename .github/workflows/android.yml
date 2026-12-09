@@ -25,19 +25,28 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
+      - name: Generate Gradle wrapper
+        run: gradle --no-daemon wrapper --gradle-version 9.6.0 --distribution-type bin
+      - name: Preserve generated wrapper files
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-wrapper-bootstrap
+          path: |
+            gradlew
+            gradlew.bat
+            gradle/wrapper/gradle-wrapper.jar
+            gradle/wrapper/gradle-wrapper.properties
+          if-no-files-found: error
+          retention-days: 1
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
-      - name: Inspect Android SDK packages
-        run: |
-          command -v sdkmanager
-          sdkmanager --list | grep -E 'platforms;android-(36|37)|build-tools;3[67]\\.0\\.0' || true
       - name: Install Android platform
         run: sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0"
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleDebug
       - name: Run unit tests
-        run: gradle --no-daemon testDebugUnitTest
+        run: ./gradlew --no-daemon testDebugUnitTest
       - name: Run lint
-        run: gradle --no-daemon lintDebug
+        run: ./gradlew --no-daemon lintDebug
