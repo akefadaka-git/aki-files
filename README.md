@@ -20,8 +20,20 @@ Core file management and vault capabilities are designed to work offline. AI is 
 ## Project status
 
 - **A1 — Product and architecture baseline:** frozen at v1.0.
-- **A2 — Repository foundation assessment:** completed; see the assessment report.
-- **A3 — Android foundation implementation:** next phase; application code and build validation have not yet started.
+- **A2 — Repository foundation assessment:** complete.
+- **A3 — Android foundation:** initial native Compose scaffold committed; clean CI verification pending.
+
+## Build
+
+The CI workflow provisions JDK 17, Gradle 9.8.2, and Android SDK API 37 on a hosted runner. Run:
+
+```bash
+gradle assembleDebug
+gradle testDebugUnitTest
+gradle lintDebug
+```
+
+A Gradle wrapper is a follow-up foundation task; the initial CI uses a pinned Gradle distribution until the wrapper binary can be generated and verified.
 
 ## Project documents
 
