@@ -1,6 +1,7 @@
 package com.akitech.akifiles.storage
 
 import android.content.Context
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
@@ -68,10 +69,14 @@ object DocumentOperations {
         require(source.uri != destination.uri) { "An item cannot be copied into itself." }
 
         if (source.isDirectory) {
-            val destinationIsChild = try {
-                DocumentsContract.isChildDocument(context.contentResolver, source.uri, destination.uri)
-            } catch (error: Exception) {
-                throw IOException("This storage provider cannot safely verify a folder destination.", error)
+            val destinationIsChild = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    DocumentsContract.isChildDocument(context.contentResolver, source.uri, destination.uri)
+                } catch (error: Exception) {
+                    throw IOException("This storage provider cannot safely verify a folder destination.", error)
+                }
+            } else {
+                throw IOException("Copying folders requires Android 10 or later so AKI FILES can safely prevent recursive copies. Individual files remain supported.")
             }
             require(!destinationIsChild) { "A folder cannot be copied into itself or one of its subfolders." }
             val target = destination.createDirectory(uniqueName(destination, source.name ?: "Folder"))
