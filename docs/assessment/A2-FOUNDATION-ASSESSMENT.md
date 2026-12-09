@@ -3,14 +3,14 @@
 **Assessment date:** 2026-12-09  
 **Repository:** akefadaka-git/aki-files  
 **Default branch:** main  
-**Assessment type:** Read-only repository and GitHub foundation inspection  
-**Status:** Initial A2 assessment completed; Android toolchain validation remains open.
+**Assessment type:** Read-only repository, GitHub, and official Android toolchain inspection  
+**Status:** Repository inspection complete; toolchain candidate identified; reproducible build validation awaits A3 scaffold.
 
 ## 1. Executive result
 
 The repository is a newly initialized public GitHub repository. At the start of this assessment, the default branch contained only README.md. A1 product, architecture, and delivery-gate documents have now been added to main. No Android application source or build infrastructure exists yet.
 
-**A2 outcome: CONDITIONAL GO to prepare the A3 foundation.** The repository is suitable as a clean starting point, but there is no buildable Android project and no CI evidence. Do not describe the product as implemented or build-ready.
+**A2 outcome: CONDITIONAL GO to A3 foundation implementation.** The repository is suitable as a clean starting point. There is no buildable Android project, test suite, or CI evidence. Toolchain compatibility has been checked against current official Android documentation, but an actual clean build cannot be validated until the Gradle project exists.
 
 ## 2. Verified repository facts
 
@@ -19,7 +19,7 @@ The repository is a newly initialized public GitHub repository. At the start of 
 | Repository | akefadaka-git/aki-files | Correct target |
 | Visibility | Public | Documentation and future commits are publicly visible |
 | Default branch | main | Retain; no branch created |
-| Branches returned | main | No feature branch required for this read-only assessment |
+| Branches returned | main | No feature branch required for this assessment |
 | Initial commit | ba6b07676398a7041626f19c618512ed8da7f486 | Verified initial baseline |
 | Initial tracked files | README.md only | No application scaffold |
 | Android source | Not present | A3 prerequisite |
@@ -31,33 +31,58 @@ The repository is a newly initialized public GitHub repository. At the start of 
 | Releases | No release evidence observed | Expected at this stage |
 | Languages | No language reported by GitHub | No application code yet |
 
-The recursive tree was not truncated. Following the A1 documentation commits, the tracked paths are README.md and the three A1 documents:
+The recursive tree was not truncated. Following the A1 documentation and A2 assessment commits, the tracked paths are README.md and:
 - docs/product/PRD.md
 - docs/architecture/ARCHITECTURE.md
 - docs/delivery/PHASE-GATES.md
+- docs/assessment/A2-FOUNDATION-ASSESSMENT.md
 
-The current tree SHA at assessment time was 67a23e9cb58ce517cd161429abd7af549f11cc2e.
+The tree at the A2 report commit was 67a23e9cb58ce517cd161429abd7af549f11cc2e; the A2 report itself was committed immediately afterward.
 
-## 3. A1 documentation commits
+## 3. A1 and A2 documentation commits
 
 | Document | Commit |
 |---|---|
 | Product requirements v1.0 | 99c79a6c7d15498f86294bd9fd3f998e763d18fe |
 | Architecture baseline v1.0 | fdf779515819875b1a934fd8df9494ec2a16a5fc |
 | Delivery and evidence gates v1.0 | 67a23e9cb58ce517cd161429abd7af549f11cc2e |
+| Initial A2 foundation assessment | f6a9704e88422f6664e7e0c20298a71fccedf167 |
 
 These are documentation commits, not application implementation or test results.
 
-## 4. Foundation gaps and blockers
+## 4. Official toolchain compatibility findings
+
+Official Android documentation available on the assessment date reports:
+
+| Component | Recommended A3 candidate | Evidence / qualification |
+|---|---|---|
+| Android Gradle Plugin | 9.6.0 | Official AGP 9.6 release notes |
+| Gradle wrapper | 9.8.2 | AGP 9.6 minimum/default Gradle |
+| JDK | 17 | AGP 9.6 minimum/default JDK |
+| Kotlin Gradle Plugin | 2.4.10 | Within AGP 9.6 supported range (2.2.10+); Compose compiler plugin must match Kotlin |
+| Compose compiler plugin | 2.4.10 | Official Compose setup uses the Kotlin-matched compiler plugin |
+| Compose BOM | 2026.12.00 | Current Compose setup documentation |
+| compileSdk | 37 | AGP 9.6 supports API 37; Compose docs identify API 37 support in current stack |
+| targetSdk | 36 minimum for initial Play submission | Google Play requires API 36+ for new apps and updates from 31 August 2026; recheck at release |
+| minSdk | 28 provisional | Product baseline only; validate library support and device analytics before final commitment |
+
+This is a compatibility candidate, not a tested build. AGP 9.6 introduces built-in Kotlin behavior and KGP resolution changes; A3 must keep the Kotlin/Compose compiler plugins aligned and verify every selected plugin against AGP 9.6.0. Do not silently downgrade individual plugins to resolve incompatibilities; record a version decision and test the complete graph.
+
+Official references:
+- AGP 9.6.0 compatibility and Kotlin plugin behavior: https://developer.android.com/build/releases/agp-9-6-0-release-notes
+- Compose compiler plugin and current Compose BOM: https://developer.android.com/develop/ui/compose/setup-compose-dependencies-and-compiler
+- Google Play target API requirement: https://support.google.com/googleplay/android-developer/answer/11926878
+
+## 5. Foundation gaps and blockers
 
 ### P0 — Required before a reproducible Android build
-1. Add Android application Gradle project and wrapper.
-2. Select and pin mutually compatible JDK, Gradle, Android Gradle Plugin, Kotlin, Compose compiler/plugin, and SDK versions after compatibility verification.
-3. Add version catalog and centralized dependency/plugin management.
-4. Establish the minimum useful module structure; avoid generating empty feature modules.
-5. Add a minimal launchable Compose app with light/dark theme and app identity.
-6. Add unit and Compose UI test scaffolding.
-7. Add a free-tier GitHub Actions workflow for validation on pull requests and main updates.
+1. Add Android application Gradle project and wrapper using the A3 candidate toolchain.
+2. Add version catalog and centralized dependency/plugin management.
+3. Establish the minimum useful module structure; avoid generating empty feature modules.
+4. Add a minimal launchable Compose app with light/dark theme and app identity.
+5. Add unit and Compose UI test scaffolding.
+6. Add a free-tier GitHub Actions workflow for validation on pull requests and main updates.
+7. Validate the selected build on a clean runner and record exact SDK/JDK/tool versions.
 
 ### P1 — Required before broader implementation
 1. Decide and add an appropriate license after owner/legal confirmation. No license should be inferred from public visibility.
@@ -73,32 +98,35 @@ These are documentation commits, not application implementation or test results.
 - Select cloud, backend, identity, billing, and analytics providers only through separate decisions.
 - Complete vault threat model and independent review before vault release.
 
-## 5. Toolchain and implementation recommendations
+## 6. Recommended A3 foundation shape
 
-The architecture direction is frozen, but exact version numbers are deliberately not guessed in this assessment. A3 should pin versions only after checking the current official Android/Gradle compatibility matrix and confirming the available build runner can execute the selected JDK/Gradle pair.
-
-Initial build strategy:
 - Kotlin + Jetpack Compose + Material 3.
 - Gradle Kotlin DSL with wrapper and version catalog.
-- Start with :app and only the core modules needed for the foundation: common, designsystem, navigation, and testing. Add database/storage/security modules with their first real use.
-- Use Hilt only if the selected Compose/navigation setup is compatible and the dependency graph warrants it; otherwise retain a small DI boundary rather than introducing complexity without benefit.
+- Begin with :app plus only the core modules needed immediately: common, designsystem, navigation, and testing. Add database/storage/security modules with their first real use.
+- Use a small, testable dependency-injection boundary. Adopt Hilt if its current AGP/Kotlin integration validates cleanly and the graph warrants it.
 - Configure unit tests and Compose UI tests from the first build.
 - GitHub Actions should use standard hosted runners and free-tier-compatible jobs; no paid service dependency.
 - Do not add network permissions or remote SDKs to the starter app until a feature requires them.
+- Keep minSdk 28 provisional until SAF, MediaStore, biometric, encryption, and selected library compatibility have been evaluated across the supported device matrix.
 
-## 6. Access and verification limitations
+## 7. Access and verification limitations
 
 - The connected GitHub integration can read repository metadata, branch data, and tracked tree contents.
 - The branch response reports protection disabled. A separate branch-protection detail request was denied by the integration, so detailed protection/ruleset policy could not be independently inspected.
 - The Actions workflows collection endpoint was not available through the read interface used in this assessment. The complete tracked tree contains no .github/workflows files, so no repository-defined workflow is present in the inspected branch.
 - No Android SDK build, Gradle task, unit test, emulator test, or instrumentation test could run because the repository has no Android project or wrapper.
+- Official documentation confirms a compatible candidate matrix, but does not prove the repository's future dependency graph will build. That must be established by A3 CI.
 
-## 7. Readiness decision
+## 8. Readiness decision
 
+**A1 specification and architecture freeze: COMPLETE.**  
 **A2 repository inspection: COMPLETE.**  
-**A2 overall: IN PROGRESS / CONDITIONAL GO.** Toolchain compatibility and build-runner validation are still open.  
-**A3 implementation readiness: NOT YET READY.** The A3 entry gate is the selected/pinned toolchain and a documented module/build plan.
+**A2 toolchain research: COMPLETE at recommendation level.**  
+**A2 overall: COMPLETE WITH BUILD VALIDATION DEFERRED TO A3.**  
+**A3 foundation implementation readiness: GO, subject to clean-runner verification before feature work.**
 
-## 8. Immediate next step
+No Android code has been added, no branch has been created, and no test/build success is claimed.
 
-Complete the A2 toolchain compatibility check against official Android developer and Gradle documentation, then prepare the A3 foundation plan. No product feature implementation should begin before the starter project can build reproducibly and CI can validate it.
+## 9. Immediate next step
+
+Begin A3 by adding the minimal reproducible Android/Compose foundation using the candidate version matrix above, then run a clean GitHub Actions build and unit/UI test suite. Do not start vault, conversion, AI, or cloud feature implementation until the foundation is green.
