@@ -8,14 +8,11 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: android-ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   verify:
-    name: Build and unit tests
+    name: Build, unit tests, and lint
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
