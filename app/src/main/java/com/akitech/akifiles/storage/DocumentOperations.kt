@@ -1,0 +1,118 @@
+package com.akitech.akifiles.storage
+
+import android.content.Context
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+/**
+ * SAF-backed operations. Provider support varies; every operation reports failure
+ * rather than pretending that a provider accepted a change.
+ */
+object DocumentOperations {
+    suspend fun copy(
+        context: Context,
+        source: DocumentFile,
+        destination: DocumentFile
+    ): Result<DocumentFile> = withContext(Dispatchers.IO) {
+        runCatching { copyInternal(context, source, destination) }
+    }
+
+    suspend fun move(
+        context: Context,
+        source: DocumentFile,
+        destination: DocumentFile
+    ): Result<DocumentFile> = withContext(Dispatchers.IO) {
+        runCatching {
+            val copied = copyInternal(context, source, destination)
+            if (!source.delete()) {
+                copied.delete()
+                throw IOException("The destination copy was created, but the source provider refused deletion. The original was retained.")
+            }
+            copied
+        }
+    }
+
+    suspend fun rename(source: DocumentFile, newName: String): Result<DocumentFile> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val name = newName.trim()
+                require(name.isNotEmpty()) { "Enter a file name." }
+                require(name != "." && name != ".." && !name.contains('/')) {
+                    "The name cannot contain a path separator."
+                }
+                val parent = source.parentFile ?: throw IOException("This provider does not expose the parent folder.")
+                if (parent.listFiles().any { it.uri != source.uri && it.name.equals(name, ignoreCase = true) }) {
+                    throw IOException("An item with that name already exists.")
+                }
+                if (!source.renameTo(name)) throw IOException("The selected storage provider refused to rename this item.")
+                parent.findFile(name) ?: source
+            }
+        }
+
+    suspend fun delete(source: DocumentFile): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!source.delete()) throw IOException("The selected storage provider refused to delete this item.")
+        }
+    }
+
+    private fun copyInternal(
+        context: Context,
+        source: DocumentFile,
+        destination: DocumentFile
+    ): DocumentFile {
+        require(source.exists()) { "The source item is no longer available." }
+        require(destination.exists() && destination.isDirectory) { "Choose an available destination folder." }
+        require(source.uri != destination.uri) { "An item cannot be copied into itself." }
+
+        if (source.isDirectory) {
+            val destinationIsChild = try {
+                DocumentsContract.isChildDocument(context.contentResolver, source.uri, destination.uri)
+            } catch (error: Exception) {
+                throw IOException("This storage provider cannot safely verify a folder destination.", error)
+            }
+            require(!destinationIsChild) { "A folder cannot be copied into itself or one of its subfolders." }
+            val target = destination.createDirectory(uniqueName(destination, source.name ?: "Folder"))
+                ?: throw IOException("The storage provider could not create the destination folder.")
+            try {
+                source.listFiles().forEach { child -> copyInternal(context, child, target) }
+                return target
+            } catch (error: Exception) {
+                target.delete()
+                throw error
+            }
+        }
+
+        val target = destination.createFile(
+            source.type ?: "application/octet-stream",
+            uniqueName(destination, source.name ?: "File")
+        ) ?: throw IOException("The storage provider could not create the destination file.")
+        try {
+            val input = context.contentResolver.openInputStream(source.uri)
+                ?: throw IOException("The source provider did not open the file for reading.")
+            val output = context.contentResolver.openOutputStream(target.uri, "w")
+                ?: throw IOException("The destination provider did not open the file for writing.")
+            input.use { sourceStream ->
+                output.use { destinationStream -> sourceStream.copyTo(destinationStream) }
+            }
+            return target
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
+    }
+
+    private fun uniqueName(folder: DocumentFile, requestedName: String): String {
+        val existing = folder.listFiles().mapNotNull { it.name }.toSet()
+        if (requestedName !in existing) return requestedName
+
+        val dot = requestedName.lastIndexOf('.')
+        val stem = if (dot > 0) requestedName.substring(0, dot) else requestedName
+        val extension = if (dot > 0) requestedName.substring(dot) else ""
+        var index = 1
+        while ("$stem ($index)$extension" in existing) index++
+        return "$stem ($index)$extension"
+    }
+}
