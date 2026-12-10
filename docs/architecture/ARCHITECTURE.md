@@ -1,6 +1,6 @@
 # AKI FILES — Architecture Baseline
 
-**Version:** 1.0 — A1 architecture freeze  
+**Version:** 1.1 — A1 architecture amended for built-in file readers  
 **Owner:** Aki Tech PLC  
 **Status:** Baseline for A2 validation; dependency versions and module boundaries are verified during A2.
 
@@ -137,3 +137,23 @@ Core file browsing, local organization, and vault do not require a backend. Opti
 ## 10. Architecture decision change control
 
 This document freezes architectural direction, not unverified dependency versions. A2 records actual Android Gradle Plugin, Gradle, Kotlin, JDK, compile/target/min SDK, dependency, and module choices with evidence. Material deviations require a decision record before implementation.
+
+
+## 11. Built-in viewer and media architecture amendment
+
+Introduce a provider-neutral FileOpenRouter in the application/domain boundary. It resolves a document's declared MIME type and provider metadata, applies a supported-format registry, and returns a typed destination: built-in image, gallery, PDF, text, audio, video, or safe external-app chooser. File extensions are fallback hints only; never trust them as proof of content type. Unknown or mismatched content must fail closed to a safe chooser or unsupported-file state.
+
+### Viewer/player boundaries
+- **Image/Gallery:** image decode and thumbnail adapters are isolated from Compose UI; use bounded decoding, sampling, orientation metadata, cancellation, and memory-aware caching. Gallery queries use MediaStore where appropriate and SAF for user-selected trees.
+- **PDF:** isolate PDF rendering behind a PdfDocumentRenderer contract. Select a stable, maintained Android-compatible implementation only after checking API 28+, license, memory use, accessibility/text extraction, and instrumentation coverage. Render pages incrementally rather than rasterizing an entire large document.
+- **Text:** use a streaming reader with bounded buffers, encoding detection and explicit fallback behavior. Never load an unbounded text file into a single String. Binary detection and maximum preview limits prevent memory exhaustion.
+- **Audio/Video:** isolate playback behind a MediaPlaybackEngine contract. Evaluate AndroidX Media3/ExoPlayer and supported platform decoders against API 28+, format/codec coverage, background playback, media-session behavior, licensing, and device compatibility before pinning dependencies. Use lifecycle-aware release, audio focus, foreground-service policy where required, and media notification controls.
+- **Open routing:** use ContentResolver/provider metadata and content URIs; no raw-path assumptions. Preserve URI permission boundaries and use temporary grants for external intents.
+
+The viewer layer is read-only by default. Editing, annotation, conversion, and export are separate commands with explicit destination and confirmation. The router must never send vault URIs to external apps or expose vault items to general media indexing, thumbnails, recents, or media sessions.
+
+### Cross-cutting requirements
+- All long-running decode/render/playback work runs off the main thread and is cancellable.
+- Apply file-size, pixel-count, duration, page-count and decompression limits where relevant; report controlled unsupported/too-large states rather than crashing.
+- Test malformed files, incorrect MIME/extension pairs, provider errors, revoked URI grants, process recreation, rotation, background/foreground transitions, and low-memory conditions.
+- Maintain a versioned format/codec matrix. Support claims are limited to formats actually tested on the declared device/API matrix.
