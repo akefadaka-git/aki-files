@@ -104,16 +104,18 @@ fun PdfReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
         try {
             val rendered = withContext(Dispatchers.IO) {
                 val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                descriptor.use { parcelFile -> PdfRenderer(parcelFile).use { renderer ->
-                    require(renderer.pageCount > 0) { "This PDF contains no readable pages." }
-                    val index = pageIndex.coerceIn(0, renderer.pageCount - 1)
-                    renderer.openPage(index).use { page ->
-                        val width = minOf(page.width, MAX_RENDER_WIDTH)
-                        val height = (page.height.toFloat() * width / page.width).toInt().coerceAtLeast(1)
-                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                        bitmap.eraseColor(Color.WHITE)
-                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        Pair(bitmap, renderer.pageCount)
+                descriptor.use { parcelFile ->
+                    PdfRenderer(parcelFile).use { renderer ->
+                        require(renderer.pageCount > 0) { "This PDF contains no readable pages." }
+                        val index = pageIndex.coerceIn(0, renderer.pageCount - 1)
+                        renderer.openPage(index).use { page ->
+                            val width = minOf(page.width, MAX_RENDER_WIDTH)
+                            val height = (page.height.toFloat() * width / page.width).toInt().coerceAtLeast(1)
+                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            bitmap.eraseColor(Color.WHITE)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            Pair(bitmap, renderer.pageCount)
+                        }
                     }
                 }
             }
