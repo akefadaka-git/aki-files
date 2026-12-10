@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 
 private const val MAX_PDF_BYTES = 100L * 1024L * 1024L
 private const val MAX_RENDER_WIDTH = 1800
@@ -51,11 +52,11 @@ fun PdfReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
     var pageIndex by remember(document.uri) { mutableIntStateOf(0) }
     var pageBitmap by remember(document.uri) { mutableStateOf<Bitmap?>(null) }
     var loading by remember(document.uri) { mutableStateOf(true) }
-    var error by remember(document.uri) { mutableStateOf<String?>(null) }
+    var errorMessage by remember(document.uri) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(document.uri) {
         loading = true
-        error = null
+        errorMessage = null
         try {
             cachedPdf = withContext(Dispatchers.IO) {
                 val file = File.createTempFile("aki-pdf-", ".pdf", context.cacheDir)
@@ -72,7 +73,7 @@ fun PdfReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
                                 output.write(buffer, 0, count)
                             }
                         }
-                    } ?: error("The selected provider could not open this PDF.")
+                    } ?: throw IOException("The selected provider could not open this PDF.")
                     require(file.length() > 0L) { "This PDF is empty." }
                     file
                 } catch (exception: Exception) {
@@ -81,7 +82,7 @@ fun PdfReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
                 }
             }
         } catch (exception: Exception) {
-            error = exception.message ?: "This PDF could not be opened."
+            errorMessage = exception.message ?: "This PDF could not be opened."
         } finally {
             loading = false
         }
@@ -94,6 +95,10 @@ fun PdfReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
             file?.delete()
         }
     }
+    DisposableEffect(pageBitmap) {
+        val bitmap = pageBitmap
+        onDispose { bitmap?.recycle() }
+    }
 
     LaunchedEffect(cachedPdf, pageIndex) {
         val file = cachedPdf ?: return@LaunchedEffect
@@ -101,7 +106,7 @@ fun PdfReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
         try {
             val rendered = withContext(Dispatchers.IO) {
                 val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                PdfRenderer(descriptor).use { renderer ->
+                descriptor.use { parcelFile -> PdfRenderer(parcelFile).use { renderer ->
                     require(renderer.pageCount > 0) { "This PDF contains no readable pages." }
                     val index = pageIndex.coerceIn(0, renderer.pageCount - 1)
                     renderer.openPage(index).use { page ->
@@ -135,7 +140,7 @@ fun PdfReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
                         loading -> CircularProgressIndicator()
-                        error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
+                        errorMessage != null -> Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
                         pageBitmap != null -> Image(
                             bitmap = pageBitmap!!.asImageBitmap(),
                             contentDescription = "PDF page ${pageIndex + 1}",
