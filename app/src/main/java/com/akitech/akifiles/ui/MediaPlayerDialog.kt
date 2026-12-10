@@ -32,7 +32,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
-@OptIn(UnstableApi::class)
+@UnstableApi
 @Composable
 fun MediaPlayerDialog(
     document: DocumentFile,
