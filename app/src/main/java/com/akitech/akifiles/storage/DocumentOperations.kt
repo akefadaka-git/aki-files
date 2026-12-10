@@ -6,7 +6,12 @@ import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 /**
  * SAF-backed operations. Provider support varies; every operation reports failure
@@ -95,9 +100,9 @@ object DocumentOperations {
             uniqueName(destination, source.name ?: "File")
         ) ?: throw IOException("The storage provider could not create the destination file.")
         try {
-            val input = context.contentResolver.openInputStream(source.uri)
+            val input = openInputStream(context, source.uri)
                 ?: throw IOException("The source provider did not open the file for reading.")
-            val output = context.contentResolver.openOutputStream(target.uri, "w")
+            val output = openOutputStream(context, target.uri)
                 ?: throw IOException("The destination provider did not open the file for writing.")
             input.use { sourceStream ->
                 output.use { destinationStream -> sourceStream.copyTo(destinationStream) }
@@ -108,6 +113,14 @@ object DocumentOperations {
             throw error
         }
     }
+
+    private fun openInputStream(context: Context, uri: android.net.Uri): InputStream? =
+        if (uri.scheme == "file") uri.path?.let(::FileInputStream)
+        else context.contentResolver.openInputStream(uri)
+
+    private fun openOutputStream(context: Context, uri: android.net.Uri): OutputStream? =
+        if (uri.scheme == "file") uri.path?.let(::FileOutputStream)
+        else context.contentResolver.openOutputStream(uri, "w")
 
     private fun uniqueName(folder: DocumentFile, requestedName: String): String {
         val existing = folder.listFiles().mapNotNull { it.name }.toSet()

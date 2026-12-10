@@ -78,6 +78,8 @@ jobs:
           ls -l /dev/kvm
       - name: Run Android instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2.33.0
+        id: instrumentation
+        continue-on-error: true
         with:
           api-level: 35
           target: google_apis
@@ -92,6 +94,28 @@ jobs:
           script: |
             adb devices -l
             adb shell getprop sys.boot_completed
-            ./gradlew --no-daemon connectedDebugAndroidTest
+            ./gradlew --no-daemon connectedDebugAndroidTest || {
+              mkdir -p app/build/outputs
+              adb logcat -d > app/build/outputs/androidTest-logcat.txt
+              exit 1
+            }
+      - name: Upload instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-diagnostics
+          path: |
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-logcat.txt
+            app/build/outputs/androidTest-results/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Run lint
         run: ./gradlew --no-daemon lintDebug
+      - name: Enforce instrumentation test result
+        if: always()
+        run: |
+          if [ "${{ steps.instrumentation.outcome }}" != "success" ]; then
+            echo "Android instrumentation tests did not pass."
+            exit 1
+          fi

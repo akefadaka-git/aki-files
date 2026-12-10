@@ -41,7 +41,7 @@ class DocumentOperationsTest {
     @Test
     fun copy_preservesContent_andUsesNonConflictingName() = runBlocking {
         val source = sourceFolder.createFile("text/plain", "notes.txt")!!
-        context.contentResolver.openOutputStream(source.uri)!!.use {
+        File(source.uri.path!!).outputStream().use {
             it.write("AKI FILES".toByteArray())
         }
         destinationFolder.createFile("text/plain", "notes.txt")!!
@@ -51,7 +51,7 @@ class DocumentOperationsTest {
         assertTrue(result.isSuccess)
         val copied = result.getOrThrow()
         assertEquals("notes (1).txt", copied.name)
-        val content = context.contentResolver.openInputStream(copied.uri)!!.bufferedReader().use { it.readText() }
+        val content = File(copied.uri.path!!).readText()
         assertEquals("AKI FILES", content)
         assertTrue(source.exists())
     }
@@ -67,7 +67,7 @@ class DocumentOperationsTest {
         assertFalse(source.exists())
         val moved = result.getOrThrow()
         assertEquals("move.txt", moved.name)
-        val content = context.contentResolver.openInputStream(moved.uri)!!.bufferedReader().use { it.readText() }
+        val content = File(moved.uri.path!!).readText()
         assertEquals("move-me", content)
     }
 
