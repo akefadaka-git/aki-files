@@ -38,13 +38,15 @@ class DocumentOperationsTest {
         root.deleteRecursively()
     }
 
+    private fun file(folder: DocumentFile, name: String, contents: String = ""): DocumentFile {
+        val parent = File(folder.uri.path!!)
+        return DocumentFile.fromFile(File(parent, name).apply { writeText(contents) })
+    }
+
     @Test
     fun copy_preservesContent_andUsesNonConflictingName() = runBlocking {
-        val source = sourceFolder.createFile("text/plain", "notes.txt")!!
-        File(source.uri.path!!).outputStream().use {
-            it.write("AKI FILES".toByteArray())
-        }
-        destinationFolder.createFile("text/plain", "notes.txt")!!
+        val source = file(sourceFolder, "notes.txt", "AKI FILES")
+        file(destinationFolder, "notes.txt")
 
         val result = DocumentOperations.copy(context, source, destinationFolder)
 
@@ -58,8 +60,7 @@ class DocumentOperationsTest {
 
     @Test
     fun move_copiesContent_thenRemovesOriginal() = runBlocking {
-        val source = sourceFolder.createFile("text/plain", "move.txt")!!
-        File(source.uri.path!!).outputStream().use { it.write("move-me".toByteArray()) }
+        val source = file(sourceFolder, "move.txt", "move-me")
 
         val result = DocumentOperations.move(context, source, destinationFolder)
 
@@ -73,8 +74,8 @@ class DocumentOperationsTest {
 
     @Test
     fun rename_rejectsBlankAndDuplicateNames() = runBlocking {
-        val first = sourceFolder.createFile("text/plain", "first.txt")!!
-        sourceFolder.createFile("text/plain", "taken.txt")!!
+        val first = file(sourceFolder, "first.txt")
+        file(sourceFolder, "taken.txt")
 
         val blank = DocumentOperations.rename(first, "   ")
         val duplicate = DocumentOperations.rename(first, "taken.txt")
@@ -86,7 +87,7 @@ class DocumentOperationsTest {
 
     @Test
     fun rename_changesName_whenNameIsAvailable() = runBlocking {
-        val source = sourceFolder.createFile("text/plain", "before.txt")!!
+        val source = file(sourceFolder, "before.txt")
 
         val result = DocumentOperations.rename(source, "after.txt")
 
@@ -96,7 +97,7 @@ class DocumentOperationsTest {
 
     @Test
     fun delete_removesSelectedDocument() = runBlocking {
-        val source = sourceFolder.createFile("text/plain", "remove.txt")!!
+        val source = file(sourceFolder, "remove.txt")
         assertTrue(source.exists())
 
         val result = DocumentOperations.delete(source)
@@ -117,8 +118,8 @@ class DocumentOperationsTest {
 
     @Test
     fun copy_failsWhenDestinationIsNotDirectory() = runBlocking {
-        val source = sourceFolder.createFile("text/plain", "source.txt")!!
-        val notFolder = destinationFolder.createFile("text/plain", "not-folder.txt")!!
+        val source = file(sourceFolder, "source.txt")
+        val notFolder = file(destinationFolder, "not-folder.txt")
 
         val result = DocumentOperations.copy(context, source, notFolder)
 
