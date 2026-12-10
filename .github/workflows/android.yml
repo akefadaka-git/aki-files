@@ -91,17 +91,7 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: |
-            adb devices -l
-            adb shell getprop sys.boot_completed
-            if ./gradlew --no-daemon connectedDebugAndroidTest; then
-              echo "Android instrumentation tests passed."
-            else
-              test_status=$?
-              mkdir -p app/build/outputs
-              adb logcat -d > app/build/outputs/androidTest-logcat.txt
-              exit "$test_status"
-            fi
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
       - name: Upload instrumentation diagnostics
         if: always()
         uses: actions/upload-artifact@v4
