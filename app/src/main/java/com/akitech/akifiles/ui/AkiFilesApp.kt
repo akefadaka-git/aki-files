@@ -80,6 +80,8 @@ fun AkiFilesApp() {
     var renameValue by remember { mutableStateOf("") }
     var textViewerDocument by remember { mutableStateOf<DocumentFile?>(null) }
     var pdfViewerDocument by remember { mutableStateOf<DocumentFile?>(null) }
+    var mediaPlayerDocument by remember { mutableStateOf<DocumentFile?>(null) }
+    var mediaPlayerIsVideo by remember { mutableStateOf(false) }
     var galleryDocuments by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var galleryStartIndex by remember { mutableIntStateOf(0) }
 
@@ -352,6 +354,8 @@ fun AkiFilesApp() {
                                         when (route.viewer) {
                                             BuiltInViewer.TEXT -> textViewerDocument = document
                                             BuiltInViewer.PDF -> pdfViewerDocument = document
+                                            BuiltInViewer.AUDIO -> { mediaPlayerDocument = document; mediaPlayerIsVideo = false }
+                                            BuiltInViewer.VIDEO -> { mediaPlayerDocument = document; mediaPlayerIsVideo = true }
                                             BuiltInViewer.IMAGE -> {
                                                 val images = entries.filter { item ->
                                                     !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE
@@ -391,6 +395,9 @@ fun AkiFilesApp() {
     }
     pdfViewerDocument?.let { document ->
         PdfReaderDialog(document = document, onDismiss = { pdfViewerDocument = null })
+    }
+    mediaPlayerDocument?.let { document ->
+        MediaPlayerDialog(document = document, isVideo = mediaPlayerIsVideo, onDismiss = { mediaPlayerDocument = null })
     }
     if (galleryDocuments.isNotEmpty()) {
         ImageViewerDialog(images = galleryDocuments, startIndex = galleryStartIndex, onDismiss = { galleryDocuments = emptyList() })
