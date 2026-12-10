@@ -47,7 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import com.akitech.akifiles.AppIdentity
+import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.DocumentOperations
+import com.akitech.akifiles.storage.FileOpenRouter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,6 +78,7 @@ fun AkiFilesApp() {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var renameValue by remember { mutableStateOf("") }
+    var textViewerDocument by remember { mutableStateOf<DocumentFile?>(null) }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -336,7 +339,12 @@ fun AkiFilesApp() {
                                         currentDocument = document
                                         searchQuery = ""
                                     } else {
-                                        openDocument(context, document)
+                                        val route = FileOpenRouter.resolve(document.type, document.name)
+                                        if (route.viewer == BuiltInViewer.TEXT) {
+                                            textViewerDocument = document
+                                        } else {
+                                            openDocument(context, document)
+                                        }
                                     }
                                 }
                             )
@@ -361,6 +369,9 @@ fun AkiFilesApp() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+    textViewerDocument?.let { document ->
+        TextReaderDialog(document = document, onDismiss = { textViewerDocument = null })
     }
 }
 
