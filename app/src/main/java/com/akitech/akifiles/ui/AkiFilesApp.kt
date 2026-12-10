@@ -79,6 +79,8 @@ fun AkiFilesApp() {
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var renameValue by remember { mutableStateOf("") }
     var textViewerDocument by remember { mutableStateOf<DocumentFile?>(null) }
+    var galleryDocuments by remember { mutableStateOf(emptyList<DocumentFile>()) }
+    var galleryStartIndex by remember { mutableIntStateOf(0) }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -277,6 +279,12 @@ fun AkiFilesApp() {
                         }) { Text("Up") }
                     }
                     TextButton(onClick = { refreshKey++ }) { Text("Refresh") }
+                    TextButton(onClick = {
+                        galleryDocuments = entries.filter { item ->
+                            !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE
+                        }
+                        galleryStartIndex = 0
+                    }, enabled = entries.any { item -> !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE }) { Text("Gallery") }
                 }
                 OutlinedTextField(
                     value = searchQuery,
@@ -340,10 +348,15 @@ fun AkiFilesApp() {
                                         searchQuery = ""
                                     } else {
                                         val route = FileOpenRouter.resolve(document.type, document.name)
-                                        if (route.viewer == BuiltInViewer.TEXT) {
-                                            textViewerDocument = document
-                                        } else {
-                                            openDocument(context, document)
+                                        when (route.viewer) {
+                                            BuiltInViewer.TEXT -> textViewerDocument = document
+                                            BuiltInViewer.IMAGE -> {
+                                                galleryDocuments = entries.filter { item ->
+                                                    !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE
+                                                }
+                                                galleryStartIndex = galleryDocuments.indexOfFirst { it.uri == document.uri }.let { if (it < 0) 0 else it }
+                                            }
+                                            else -> openDocument(context, document)
                                         }
                                     }
                                 }
@@ -372,6 +385,9 @@ fun AkiFilesApp() {
     }
     textViewerDocument?.let { document ->
         TextReaderDialog(document = document, onDismiss = { textViewerDocument = null })
+    }
+    if (galleryDocuments.isNotEmpty()) {
+        ImageViewerDialog(images = galleryDocuments, startIndex = galleryStartIndex, onDismiss = { galleryDocuments = emptyList() })
     }
 }
 
