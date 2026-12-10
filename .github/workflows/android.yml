@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     name: Build, unit tests, and lint
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -70,14 +70,28 @@ jobs:
         run: ./gradlew --no-daemon assembleDebug
       - name: Run unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
       - name: Run Android instrumentation tests
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@v2.33.0
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          emulator-boot-timeout: 600
+          disable-linux-hw-accel: false
           disable-animations: true
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            adb devices -l
+            adb shell getprop sys.boot_completed
+            ./gradlew --no-daemon connectedDebugAndroidTest
       - name: Run lint
         run: ./gradlew --no-daemon lintDebug
