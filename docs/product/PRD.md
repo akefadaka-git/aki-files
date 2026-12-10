@@ -1,9 +1,9 @@
 # AKI FILES — Product Requirements Document
 
-**Version:** 1.0 — A1 baseline freeze  
+**Version:** 1.1 — A1 baseline amended for built-in file readers  
 **Owner:** Aki Tech PLC  
 **Platform:** Native Android  
-**Status:** Frozen baseline for A2 assessment; changes require a recorded decision.
+**Status:** A1 baseline amended by docs/product/decisions/ADR-001-built-in-file-viewers.md; remaining changes require a recorded decision.
 
 ## 1. Product definition
 
@@ -144,3 +144,35 @@ A capability is not complete merely because its UI exists. Each feature requires
 ## 9. Change control
 
 This v1.0 baseline is the A1 product freeze for beginning A2. Changes affecting data handling, security boundaries, core scope, platform support, or edition entitlements require a dated decision record, impact assessment, and updated version. Implementation must not silently reinterpret these requirements.
+
+
+## 10.1 Built-in viewers and universal file opening — scope amendment
+
+AKI FILES includes a native, in-app opening experience for common file types. These are product capabilities, not merely external-app intents.
+
+### Built-in viewer and player capabilities
+- **Image viewer:** common raster formats supported by Android and selected libraries; full-screen view, pinch zoom, pan, fit/fill, rotate, next/previous navigation, metadata, and safe sharing/export.
+- **Gallery:** browse accessible images and videos from user-granted locations and MediaStore; album/folder views, grid and timeline, sorting/filtering, multi-select, favorites, and slideshow. Respect scoped storage and user grants.
+- **PDF reader:** render and navigate pages, zoom, fit-width/fit-page, text search and selection when extractable text exists, bookmarks/recent position, and share/print through platform contracts where available. Annotation/editing requires separate specification and tests; scanned PDFs are not searchable without OCR.
+- **Text reader:** stream large files with bounded memory; detect common encodings safely, support UTF-8 and UTF-16 at minimum, preserve line endings, search, selectable text, adjustable font size/spacing/theme, and explicit handling for binary or unsupported encodings. Markdown rendering may be added with safe, non-executable rendering.
+- **Audio player:** common supported audio formats; play/pause, seek, duration, queue/playlist, background playback, notification/media controls, audio focus, headset/Bluetooth controls, and metadata/artwork when available.
+- **Video player:** common supported video formats; play/pause, seek, fit/aspect controls, full-screen/orientation, subtitles/captions where supported, audio focus, and playback recovery.
+- **Universal open router:** resolve MIME type and provider metadata first, use extension only as a fallback, route supported types to the built-in viewer/player, and offer an explicit compatible external-app choice when AKI FILES cannot safely render content.
+
+### Format and safety policy
+- Publish a tested format/codec compatibility matrix; do not promise every extension or codec.
+- Use streaming and bounded decoding for large media/documents, cancellation, lifecycle-aware playback/rendering, and explicit handling of malformed or oversized files.
+- Never execute active content, macros, scripts, or embedded launch actions as part of viewing.
+- Treat provider URIs as opaque streams; do not assume filesystem paths or silently copy content into app storage.
+- Preserve originals. Viewer actions are read-only unless the user explicitly chooses a separately confirmed edit/export operation.
+- Respect Android media permissions, SAF grants, content URI read grants, and revocation.
+- Vault content stays out of Gallery, global recents, thumbnails, indexing, media sessions, and external intents unless the owner explicitly exports it through a separately reviewed flow.
+
+### Acceptance gate
+Each viewer/player requires format-specific unit and instrumentation tests, large-file and malformed-input tests, lifecycle/process-death coverage where applicable, accessibility and dark/light theme checks, permission/revocation tests, and exact-SHA CI evidence. A visible screen or successful compilation alone is not completion.
+
+### Delivery sequence amendment
+- Core file manager includes universal open routing, image preview/viewer, text reader, and Gallery baseline.
+- PDF reader and richer Gallery functions are delivered in the document/media processing phase.
+- Audio and video players are delivered in the media-processing phase, with background playback and codec/license review.
+- External-app fallback remains available for unsupported formats.
