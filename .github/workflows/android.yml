@@ -94,9 +94,10 @@ jobs:
           script: |
             adb devices -l
             adb shell getprop sys.boot_completed
-            ./gradlew --no-daemon connectedDebugAndroidTest
-            test_status=$?
-            if [ "$test_status" -ne 0 ]; then
+            if ./gradlew --no-daemon connectedDebugAndroidTest; then
+              echo "Android instrumentation tests passed."
+            else
+              test_status=$?
               mkdir -p app/build/outputs
               adb logcat -d > app/build/outputs/androidTest-logcat.txt
               exit "$test_status"
