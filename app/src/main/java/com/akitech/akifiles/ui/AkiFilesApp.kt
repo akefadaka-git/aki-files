@@ -351,10 +351,11 @@ fun AkiFilesApp() {
                                         when (route.viewer) {
                                             BuiltInViewer.TEXT -> textViewerDocument = document
                                             BuiltInViewer.IMAGE -> {
-                                                galleryDocuments = entries.filter { item ->
+                                                val images = entries.filter { item ->
                                                     !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE
                                                 }
-                                                galleryStartIndex = galleryDocuments.indexOfFirst { it.uri == document.uri }.let { if (it < 0) 0 else it }
+                                                galleryDocuments = images
+                                                galleryStartIndex = images.indexOfFirst { it.uri == document.uri }.let { if (it < 0) 0 else it }
                                             }
                                             else -> openDocument(context, document)
                                         }
