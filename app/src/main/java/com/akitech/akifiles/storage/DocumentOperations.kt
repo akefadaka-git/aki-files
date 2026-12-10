@@ -95,10 +95,20 @@ object DocumentOperations {
             }
         }
 
-        val target = destination.createFile(
+        val requestedName = uniqueName(destination, source.name ?: "File")
+        val created = destination.createFile(
             source.type ?: "application/octet-stream",
-            uniqueName(destination, source.name ?: "File")
+            requestedName
         ) ?: throw IOException("The storage provider could not create the destination file.")
+        val target = if (created.name == requestedName) {
+            created
+        } else {
+            if (!created.renameTo(requestedName)) {
+                created.delete()
+                throw IOException("The storage provider changed the requested file name and refused to restore the original name.")
+            }
+            destination.findFile(requestedName) ?: created
+        }
         try {
             val input = openInputStream(context, source.uri)
                 ?: throw IOException("The source provider did not open the file for reading.")
