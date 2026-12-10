@@ -38,22 +38,22 @@ fun MediaPlayerDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val player = remember(document.uri) { ExoPlayer.Builder(context).build() }
+    val exoPlayer = remember(document.uri) { ExoPlayer.Builder(context).build() }
     var playbackError by remember(document.uri) { mutableStateOf<String?>(null) }
 
-    DisposableEffect(player, document.uri) {
+    DisposableEffect(exoPlayer, document.uri) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 playbackError = error.message ?: "This media format could not be played on this device."
             }
         }
-        player.addListener(listener)
-        player.setMediaItem(MediaItem.fromUri(document.uri))
-        player.prepare()
-        player.playWhenReady = true
+        exoPlayer.addListener(listener)
+        exoPlayer.setMediaItem(MediaItem.fromUri(document.uri))
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
         onDispose {
-            player.removeListener(listener)
-            player.release()
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
         }
     }
 
@@ -83,10 +83,10 @@ fun MediaPlayerDialog(
                                 )
                                 useController = true
                                 controllerAutoShow = true
-                                player = this@MediaPlayerDialog.run { this@run.player }
+                                this.player = exoPlayer
                             }
                         },
-                        update = { it.player = player }
+                        update = { it.player = exoPlayer }
                     )
                 }
                 playbackError?.let { message ->
