@@ -59,7 +59,7 @@ class DocumentOperationsTest {
     @Test
     fun move_copiesContent_thenRemovesOriginal() = runBlocking {
         val source = sourceFolder.createFile("text/plain", "move.txt")!!
-        context.contentResolver.openOutputStream(source.uri)!!.use { it.write("move-me".toByteArray()) }
+        File(source.uri.path!!).outputStream().use { it.write("move-me".toByteArray()) }
 
         val result = DocumentOperations.move(context, source, destinationFolder)
 
