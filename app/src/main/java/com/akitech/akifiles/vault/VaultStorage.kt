@@ -45,8 +45,9 @@ class VaultStorage(context: Context) {
                     }
                     // Release plaintext only after the GCM authentication tag has passed.
                     staging.inputStream().use { plaintext ->
-                        output.use { destination -> plaintext.copyTo(destination) }
+                        plaintext.copyTo(output)
                     }
+                    output.flush()
                     Unit
                 } finally {
                     staging.delete()
