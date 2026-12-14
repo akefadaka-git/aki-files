@@ -1,7 +1,7 @@
 package com.akitech.akifiles
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -11,7 +11,7 @@ import com.akitech.akifiles.ui.AkiFilesApp
 import com.akitech.akifiles.ui.theme.AkiFilesTheme
 
 @UnstableApi
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
