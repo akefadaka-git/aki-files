@@ -47,6 +47,7 @@ class VaultStorage(context: Context) {
                     staging.inputStream().use { plaintext ->
                         output.use { destination -> plaintext.copyTo(destination) }
                     }
+                    Unit
                 } finally {
                     staging.delete()
                 }
