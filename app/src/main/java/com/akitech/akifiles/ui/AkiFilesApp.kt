@@ -46,12 +46,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
+import com.akitech.akifiles.vault.VaultBiometricAuthenticator
+import com.akitech.akifiles.vault.VaultKeyStore
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.DocumentOperations
 import com.akitech.akifiles.storage.FileOpenRouter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -86,6 +90,17 @@ fun AkiFilesApp() {
     var mediaPlayerIsVideo by remember { mutableStateOf(false) }
     var galleryDocuments by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var galleryStartIndex by remember { mutableIntStateOf(0) }
+    var vaultUnlocked by remember { mutableStateOf(false) }
+    var vaultUnlockCounter by remember { mutableIntStateOf(0) }
+    var vaultAuthError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(vaultUnlockCounter) {
+        if (vaultUnlockCounter > 0) {
+            vaultUnlocked = true
+            delay(VaultKeyStore.AUTHENTICATION_WINDOW_SECONDS * 1000L)
+            vaultUnlocked = false
+        }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -264,6 +279,49 @@ fun AkiFilesApp() {
                         )
                     }
                     Text("⌁", style = MaterialTheme.typography.headlineLarge)
+                }
+            }
+
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                )
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Secure vault", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (vaultUnlocked) "Authenticated for a short session"
+                                else "Encrypted storage protected by your device authentication",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val host = context as? FragmentActivity
+                                if (host == null) {
+                                    vaultAuthError = "Secure authentication is unavailable in this screen."
+                                } else {
+                                    vaultAuthError = null
+                                    VaultBiometricAuthenticator(host).authenticate { result ->
+                                        result.onSuccess { vaultUnlockCounter++ }
+                                            .onFailure { vaultAuthError = it.message ?: "Authentication was not completed." }
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(if (vaultUnlocked) "Unlock again" else "Unlock")
+                        }
+                    }
+                    vaultAuthError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
 
