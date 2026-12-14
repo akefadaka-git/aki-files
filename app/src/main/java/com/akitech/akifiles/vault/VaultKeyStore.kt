@@ -29,6 +29,12 @@ internal object VaultKeyStore : VaultKeyProvider {
         }
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
+        generator.init(buildKeySpec())
+        return generator.generateKey()
+    }
+
+    /** Exposes the immutable policy spec for tests without requiring a configured lock screen. */
+    internal fun buildKeySpec(): KeyGenParameterSpec {
         val builder = KeyGenParameterSpec.Builder(
             ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
@@ -47,9 +53,10 @@ internal object VaultKeyStore : VaultKeyProvider {
         } else {
             builder.setUserAuthenticationValidityDurationSeconds(AUTHENTICATION_WINDOW_SECONDS)
         }
+        return builder.build()
+    }
 
-        generator.init(builder.build())
-        return generator.generateKey()
+
     }
 
     /** Performs a real Keystore operation so destructive actions are also auth-gated. */
