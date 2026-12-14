@@ -59,7 +59,7 @@ jobs:
         with:
           packages: 'platform-tools'
       - name: Install Android platform
-        run: sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0"
+        run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
       - name: Verify checked-in wrapper commit
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
