@@ -24,7 +24,7 @@ class VaultStorage(context: Context) {
                 check(!target.exists()) { "A vault item with this identifier already exists." }
                 val temp = File(root, "." + id + "." + UUID.randomUUID() + ".tmp")
                 try {
-                    input.use { source -> temp.outputStream().use { encrypted -> VaultFileCipher.encrypt(source, encrypted) } }
+                    input.use { source -> temp.outputStream().use { encrypted -> VaultFileCipher.encrypt(source, encrypted, id) } }
                     if (!temp.renameTo(target)) throw IOException("Could not commit the encrypted vault item.")
                     id
                 } catch (error: Exception) {
@@ -41,7 +41,7 @@ class VaultStorage(context: Context) {
                 val staging = File(root, ".export-" + UUID.randomUUID() + ".tmp")
                 try {
                     source.inputStream().use { encrypted ->
-                        staging.outputStream().use { plaintext -> VaultFileCipher.decrypt(encrypted, plaintext) }
+                        staging.outputStream().use { plaintext -> VaultFileCipher.decrypt(encrypted, plaintext, validateId(itemId)) }
                     }
                     // Release plaintext only after the GCM authentication tag has passed.
                     staging.inputStream().use { plaintext ->
