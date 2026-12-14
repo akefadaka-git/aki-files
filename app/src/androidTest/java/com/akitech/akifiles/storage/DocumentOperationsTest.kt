@@ -11,6 +11,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.random.Random
 import org.junit.runner.RunWith
 import java.io.File
 
@@ -55,6 +56,21 @@ class DocumentOperationsTest {
         assertEquals("notes (1).txt", copied.name)
         val content = File(copied.uri.path!!).readText()
         assertEquals("AKI FILES", content)
+        assertTrue(source.exists())
+    }
+
+    @Test
+    fun copy_streamsLargeFilesWithoutChangingBytes() = runBlocking {
+        val expected = Random(42).nextBytes(512 * 1024)
+        val sourceFile = File(sourceFolder.uri.path!!, "large.bin").apply { writeBytes(expected) }
+        val source = DocumentFile.fromFile(sourceFile)
+
+        val result = DocumentOperations.copy(context, source, destinationFolder)
+
+        assertTrue(result.isSuccess)
+        val copied = File(result.getOrThrow().uri.path!!)
+        assertEquals(expected.size.toLong(), copied.length())
+        assertTrue(expected.contentEquals(copied.readBytes()))
         assertTrue(source.exists())
     }
 
