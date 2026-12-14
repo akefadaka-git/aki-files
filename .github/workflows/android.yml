@@ -97,15 +97,54 @@ jobs:
       - name: Run lint
         if: always()
         run: ./gradlew --no-daemon lintDebug
-      - name: Upload instrumentation and lint diagnostics
+      - name: Summarize JUnit XML results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          patterns = [
+              "app/build/test-results/testDebugUnitTest/**/*.xml",
+              "app/build/outputs/androidTest-results/**/*.xml",
+              "app/build/reports/androidTests/connected/**/*.xml",
+          ]
+          paths = sorted({path for pattern in patterns for path in glob.glob(pattern, recursive=True)})
+          summary = []
+          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+          for path in paths:
+              try:
+                  root = ET.parse(path).getroot()
+              except (ET.ParseError, OSError):
+                  continue
+              suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+              counts = {key: 0 for key in totals}
+              for suite in suites:
+                  for key in counts:
+                      counts[key] += int(suite.attrib.get(key, "0"))
+              if counts["tests"]:
+                  for key in totals:
+                      totals[key] += counts[key]
+                  summary.append(f"- `{path}`: {counts['tests']} tests, {counts['failures']} failures, {counts['errors']} errors, {counts['skipped']} skipped")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              output.write("## JUnit report inventory\n")
+              output.write("\n".join(summary) if summary else "No JUnit XML files were found.\n")
+              output.write(f"\n\n**Aggregated totals:** {totals['tests']} tests; {totals['failures']} failures; {totals['errors']} errors; {totals['skipped']} skipped.\n")
+          if not summary:
+              print("::warning::No JUnit XML files were found in expected report directories.")
+          PY
+      - name: Upload instrumentation, unit-test, and lint diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-instrumentation-diagnostics
+          name: android-verification-diagnostics
           path: |
             app/build/reports/androidTests/connected/
             app/build/reports/lint-results-debug.html
             app/build/reports/lint-results-debug.sarif
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
             app/build/outputs/androidTest-logcat.txt
             app/build/outputs/androidTest-results/
           if-no-files-found: warn
