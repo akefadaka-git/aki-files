@@ -56,36 +56,15 @@ object DocumentOperations {
             runCatching {
                 val name = newName.trim()
                 require(name.isNotEmpty()) { "Enter a file name." }
-                require(name != "." && name != ".." && !name.contains('/') && !name.contains(92.toChar())) {
+                require(name != "." && name != ".." && !name.contains('/') && !name.contains('\\')) {
                     "The name cannot contain a path separator."
                 }
-
-                if (source.uri.scheme == "file") {
-                    val current = source.uri.path?.let(::File)
-                        ?: throw IOException("The source file path is unavailable.")
-                    val parent = current.parentFile
-                        ?: throw IOException("This file does not have an accessible parent folder.")
-                    if (parent.listFiles().orEmpty().any {
-                            it != current && it.name.equals(name, ignoreCase = true)
-                        }) {
-                        throw IOException("An item with that name already exists.")
-                    }
-                    val target = File(parent, name)
-                    if (!current.renameTo(target)) {
-                        throw IOException("The filesystem refused to rename this item.")
-                    }
-                    DocumentFile.fromFile(target)
-                } else {
-                    val parent = source.parentFile
-                        ?: throw IOException("This provider does not expose the parent folder.")
-                    if (parent.listFiles().any { it.uri != source.uri && it.name.equals(name, ignoreCase = true) }) {
-                        throw IOException("An item with that name already exists.")
-                    }
-                    if (!source.renameTo(name)) {
-                        throw IOException("The selected storage provider refused to rename this item.")
-                    }
-                    parent.findFile(name) ?: source
+                val parent = source.parentFile ?: throw IOException("This provider does not expose the parent folder.")
+                if (parent.listFiles().any { it.uri != source.uri && it.name.equals(name, ignoreCase = true) }) {
+                    throw IOException("An item with that name already exists.")
                 }
+                if (!source.renameTo(name)) throw IOException("The selected storage provider refused to rename this item.")
+                parent.findFile(name) ?: source
             }
         }
 
