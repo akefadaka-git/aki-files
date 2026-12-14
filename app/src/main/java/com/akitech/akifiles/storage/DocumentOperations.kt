@@ -12,12 +12,22 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
 
 /**
  * SAF-backed operations. Provider support varies; every operation reports failure
  * rather than pretending that a provider accepted a change.
+ *
+ * Copies are streamed with bounded memory and verified by byte count and SHA-256
+ * read-back before they are reported as successful. A move never deletes its
+ * source until the destination has passed that verification.
  */
 object DocumentOperations {
+    private data class StreamFingerprint(
+        val byteCount: Long,
+        val sha256: ByteArray
+    )
+
     suspend fun copy(
         context: Context,
         source: DocumentFile,
@@ -34,8 +44,8 @@ object DocumentOperations {
         runCatching {
             val copied = copyInternal(context, source, destination)
             if (!source.delete()) {
-                copied.delete()
-                throw IOException("The destination copy was created, but the source provider refused deletion. The original was retained.")
+                deleteBestEffort(copied)
+                throw IOException("The destination was verified, but the source provider refused deletion. The original was retained.")
             }
             copied
         }
@@ -46,7 +56,7 @@ object DocumentOperations {
             runCatching {
                 val name = newName.trim()
                 require(name.isNotEmpty()) { "Enter a file name." }
-                require(name != "." && name != ".." && !name.contains('/')) {
+                require(name != "." && name != ".." && !name.contains('/') && !name.contains('\\')) {
                     "The name cannot contain a path separator."
                 }
                 val parent = source.parentFile ?: throw IOException("This provider does not expose the parent folder.")
@@ -90,7 +100,7 @@ object DocumentOperations {
                 source.listFiles().forEach { child -> copyInternal(context, child, target) }
                 return target
             } catch (error: Exception) {
-                target.delete()
+                deleteBestEffort(target)
                 throw error
             }
         }
@@ -104,24 +114,74 @@ object DocumentOperations {
             created
         } else {
             if (!created.renameTo(requestedName)) {
-                created.delete()
+                deleteBestEffort(created)
                 throw IOException("The storage provider changed the requested file name and refused to restore the original name.")
             }
             destination.findFile(requestedName) ?: created
         }
+
         try {
             val input = openInputStream(context, source.uri)
                 ?: throw IOException("The source provider did not open the file for reading.")
-            val output = openOutputStream(context, target.uri)
-                ?: throw IOException("The destination provider did not open the file for writing.")
-            input.use { sourceStream ->
-                output.use { destinationStream -> sourceStream.copyTo(destinationStream) }
+            val sourceFingerprint = input.use { sourceStream ->
+                val output = openOutputStream(context, target.uri)
+                    ?: throw IOException("The destination provider did not open the file for writing.")
+                output.use { destinationStream ->
+                    copyAndFingerprint(sourceStream, destinationStream)
+                }
+            }
+
+            val verificationStream = openInputStream(context, target.uri)
+                ?: throw IOException("The destination provider did not allow the copied file to be verified.")
+            val destinationFingerprint = verificationStream.use(::fingerprint)
+
+            if (sourceFingerprint.byteCount != destinationFingerprint.byteCount ||
+                !MessageDigest.isEqual(sourceFingerprint.sha256, destinationFingerprint.sha256)
+            ) {
+                throw IOException("The copied file failed integrity verification. The original was not changed.")
             }
             return target
         } catch (error: Exception) {
-            target.delete()
+            deleteBestEffort(target)
             throw error
         }
+    }
+
+    private fun copyAndFingerprint(input: InputStream, output: OutputStream): StreamFingerprint {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var byteCount = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            output.write(buffer, 0, read)
+            digest.update(buffer, 0, read)
+            byteCount += read
+        }
+        output.flush()
+        return StreamFingerprint(byteCount, digest.digest())
+    }
+
+    private fun fingerprint(input: InputStream): StreamFingerprint {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var byteCount = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            digest.update(buffer, 0, read)
+            byteCount += read
+        }
+        return StreamFingerprint(byteCount, digest.digest())
+    }
+
+    private fun deleteBestEffort(document: DocumentFile) {
+        if (document.isDirectory) {
+            runCatching { document.listFiles().forEach(::deleteBestEffort) }
+        }
+        runCatching { document.delete() }
     }
 
     private fun openInputStream(context: Context, uri: android.net.Uri): InputStream? =
