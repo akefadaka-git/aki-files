@@ -16,10 +16,10 @@ internal object VaultFileCipher {
     private const val TAG_BITS = 128
     private const val BUFFER_BYTES = 64 * 1024
 
-    fun encrypt(input: InputStream, output: OutputStream, itemId: String) {
+    fun encrypt(input: InputStream, output: OutputStream, itemId: String, keyProvider: VaultKeyProvider = VaultKeyStore) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         // Android Keystore generates the IV when randomized encryption is required.
-        cipher.init(Cipher.ENCRYPT_MODE, VaultKeyStore.getOrCreateKey())
+        cipher.init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreateKey())
         val nonce = cipher.iv ?: throw IllegalStateException("Android Keystore did not provide a GCM nonce.")
         require(nonce.size == NONCE_BYTES) { "Android Keystore returned an unsupported GCM nonce length." }
         cipher.updateAAD(itemId.toByteArray(Charsets.UTF_8))
@@ -32,7 +32,7 @@ internal object VaultFileCipher {
         }
     }
 
-    fun decrypt(input: InputStream, output: OutputStream, itemId: String) {
+    fun decrypt(input: InputStream, output: OutputStream, itemId: String, keyProvider: VaultKeyProvider = VaultKeyStore) {
         val header = DataInputStream(input)
         val magic = ByteArray(MAGIC.size)
         header.readFully(magic)
