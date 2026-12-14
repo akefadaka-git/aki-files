@@ -17,10 +17,11 @@ internal object VaultFileCipher {
     private const val TAG_BITS = 128
     private const val BUFFER_BYTES = 64 * 1024
 
-    fun encrypt(input: InputStream, output: OutputStream) {
+    fun encrypt(input: InputStream, output: OutputStream, itemId: String) {
         val nonce = ByteArray(NONCE_BYTES).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
             init(Cipher.ENCRYPT_MODE, VaultKeyStore.getOrCreateKey(), GCMParameterSpec(TAG_BITS, nonce))
+            updateAAD(itemId.toByteArray(Charsets.UTF_8))
         }
         val header = DataOutputStream(output)
         header.write(MAGIC)
@@ -31,7 +32,7 @@ internal object VaultFileCipher {
         }
     }
 
-    fun decrypt(input: InputStream, output: OutputStream) {
+    fun decrypt(input: InputStream, output: OutputStream, itemId: String) {
         val header = DataInputStream(input)
         val magic = ByteArray(MAGIC.size)
         header.readFully(magic)
@@ -40,6 +41,7 @@ internal object VaultFileCipher {
         header.readFully(nonce)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
             init(Cipher.DECRYPT_MODE, VaultKeyStore.getOrCreateKey(), GCMParameterSpec(TAG_BITS, nonce))
+            updateAAD(itemId.toByteArray(Charsets.UTF_8))
         }
         CipherInputStream(header, cipher).use { decrypted -> decrypted.copyTo(output, BUFFER_BYTES) }
         output.flush()
