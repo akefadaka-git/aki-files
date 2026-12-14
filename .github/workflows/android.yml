@@ -92,6 +92,11 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: ./gradlew --no-daemon connectedDebugAndroidTest
+      - name: Print instrumentation test failures
+        if: always()
+        run: |
+          echo "Instrumentation outcome: ${{ steps.instrumentation.outcome }}"
+          find app/build/outputs/androidTest-results app/build/reports/androidTests/connected -type f \\( -name '*.xml' -o -name '*.txt' \\) -print -exec sed -n '1,260p' {} \\; 2>/dev/null || true
       - name: Upload instrumentation diagnostics
         if: always()
         uses: actions/upload-artifact@v4
