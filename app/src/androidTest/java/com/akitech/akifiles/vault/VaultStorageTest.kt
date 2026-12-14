@@ -7,6 +7,9 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.security.keystore.KeyInfo
+import java.security.KeyFactory
+import javax.crypto.KeyGenerator
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -19,7 +22,7 @@ class VaultStorageTest {
     @Test
     fun importExport_roundTripsLargePayload() = runBlocking {
         val payload = ByteArray(768 * 1024) { index -> (index * 31).toByte() }
-        val storage = VaultStorage(context)
+        val storage = VaultStorage(context, TestVaultKeyProvider())
         val id = storage.import(ByteArrayInputStream(payload)).getOrThrow()
         val restored = ByteArrayOutputStream()
 
@@ -99,4 +102,12 @@ class VaultStorageTest {
         storage.delete(second).getOrThrow()
     }
 
+}
+
+private class TestVaultKeyProvider : VaultKeyProvider {
+    private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+
+    override fun getOrCreateKey() = key
+
+    override fun requireAuthorized() = Unit
 }
