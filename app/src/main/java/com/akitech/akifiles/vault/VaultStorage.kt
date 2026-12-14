@@ -10,7 +10,12 @@ import java.io.OutputStream
 import java.util.UUID
 
 /** App-private no-backup encrypted storage with atomic imports and authenticated exports. */
-class VaultStorage(context: Context) {
+class VaultStorage internal constructor(
+    context: Context,
+    private val keyProvider: VaultKeyProvider
+) {
+    constructor(context: Context) : this(context, VaultKeyStore)
+
     private val root = File(context.applicationContext.noBackupFilesDir, "aki-vault").apply {
         if (!exists() && !mkdirs()) throw IOException("Could not create the private vault directory.")
         if (!isDirectory) throw IOException("The private vault path is not a directory.")
@@ -24,7 +29,7 @@ class VaultStorage(context: Context) {
                 check(!target.exists()) { "A vault item with this identifier already exists." }
                 val temp = File(root, "." + id + "." + UUID.randomUUID() + ".tmp")
                 try {
-                    input.use { source -> temp.outputStream().use { encrypted -> VaultFileCipher.encrypt(source, encrypted, id) } }
+                    input.use { source -> temp.outputStream().use { encrypted -> VaultFileCipher.encrypt(source, encrypted, id, keyProvider) } }
                     if (!temp.renameTo(target)) throw IOException("Could not commit the encrypted vault item.")
                     id
                 } catch (error: Exception) {
@@ -41,7 +46,7 @@ class VaultStorage(context: Context) {
                 val staging = File(root, ".export-" + UUID.randomUUID() + ".tmp")
                 try {
                     source.inputStream().use { encrypted ->
-                        staging.outputStream().use { plaintext -> VaultFileCipher.decrypt(encrypted, plaintext, validateId(itemId)) }
+                        staging.outputStream().use { plaintext -> VaultFileCipher.decrypt(encrypted, plaintext, validateId(itemId), keyProvider) }
                     }
                     // Release plaintext only after the GCM authentication tag has passed.
                     staging.inputStream().use { plaintext ->
@@ -57,6 +62,7 @@ class VaultStorage(context: Context) {
 
     suspend fun delete(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            keyProvider.requireAuthorized()
             val file = encryptedFile(itemId)
             if (!file.delete()) throw IOException("The encrypted vault item could not be deleted.")
         }
