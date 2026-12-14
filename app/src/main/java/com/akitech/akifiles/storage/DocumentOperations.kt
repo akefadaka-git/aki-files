@@ -56,7 +56,7 @@ object DocumentOperations {
             runCatching {
                 val name = newName.trim()
                 require(name.isNotEmpty()) { "Enter a file name." }
-                require(name != "." && name != ".." && !name.contains('/') && !name.contains(92.toChar())) {
+                require(name != "." && name != ".." && name.indexOf('/') < 0 && name.indexOf(92) < 0) {
                     "The name cannot contain a path separator."
                 }
 
