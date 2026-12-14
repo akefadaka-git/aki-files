@@ -58,4 +58,45 @@ class VaultStorageTest {
         assertTrue(duplicate.isFailure)
         storage.delete(id).getOrThrow()
     }
+    @Test
+    fun export_doesNotCloseCallerOwnedOutputStream() = runBlocking {
+        val storage = VaultStorage(context)
+        val id = storage.import(ByteArrayInputStream(byteArrayOf(7, 8, 9))).getOrThrow()
+        var closed = false
+        val output = object : java.io.ByteArrayOutputStream() {
+            override fun close() {
+                closed = true
+                super.close()
+            }
+        }
+
+        storage.export(id, output).getOrThrow()
+
+        assertFalse(closed)
+        assertArrayEquals(byteArrayOf(7, 8, 9), output.toByteArray())
+        storage.delete(id).getOrThrow()
+    }
+
+    @Test
+    fun export_rejectsCiphertextMovedToAnotherItemIdentifier() = runBlocking {
+        val storage = VaultStorage(context)
+        val first = storage.import(ByteArrayInputStream("first".toByteArray())).getOrThrow()
+        val second = storage.import(ByteArrayInputStream("second".toByteArray())).getOrThrow()
+        val directory = java.io.File(context.noBackupFilesDir, "aki-vault")
+        val firstFile = java.io.File(directory, "$first.akv")
+        val secondFile = java.io.File(directory, "$second.akv")
+        val firstBytes = firstFile.readBytes()
+        val secondBytes = secondFile.readBytes()
+        firstFile.writeBytes(secondBytes)
+        secondFile.writeBytes(firstBytes)
+        val output = ByteArrayOutputStream()
+
+        val result = storage.export(first, output)
+
+        assertTrue(result.isFailure)
+        assertTrue(output.size() == 0)
+        storage.delete(first).getOrThrow()
+        storage.delete(second).getOrThrow()
+    }
+
 }
