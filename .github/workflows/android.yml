@@ -94,7 +94,10 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: ./gradlew --no-daemon connectedDebugAndroidTest
-      - name: Upload instrumentation diagnostics
+      - name: Run lint
+        if: always()
+        run: ./gradlew --no-daemon lintDebug
+      - name: Upload instrumentation and lint diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -107,8 +110,6 @@ jobs:
             app/build/outputs/androidTest-results/
           if-no-files-found: warn
           retention-days: 7
-      - name: Run lint
-        run: ./gradlew --no-daemon lintDebug
       - name: Enforce instrumentation test result
         if: always()
         run: |
