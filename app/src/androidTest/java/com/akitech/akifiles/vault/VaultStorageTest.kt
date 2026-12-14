@@ -7,8 +7,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import android.security.keystore.KeyInfo
-import java.security.KeyFactory
 import javax.crypto.KeyGenerator
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
@@ -21,13 +19,10 @@ class VaultStorageTest {
 
     @Test
     fun productionVaultKeyRequiresRecentUserAuthentication() {
-        VaultKeyStore.deleteKey()
-        val key = VaultKeyStore.getOrCreateKey()
-        val info = KeyFactory.getInstance(key.algorithm, "AndroidKeyStore")
-            .getKeySpec(key, KeyInfo::class.java)
+        val spec = VaultKeyStore.buildKeySpec()
 
-        assertTrue(info.isUserAuthenticationRequired)
-        assertTrue(info.userAuthenticationValidityDurationSeconds > 0)
+        assertTrue(spec.isUserAuthenticationRequired)
+        assertTrue(spec.userAuthenticationValidityDurationSeconds > 0)
     }
 
     @Test
