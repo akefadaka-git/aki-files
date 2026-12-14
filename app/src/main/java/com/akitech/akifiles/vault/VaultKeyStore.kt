@@ -56,9 +56,6 @@ internal object VaultKeyStore : VaultKeyProvider {
         return builder.build()
     }
 
-
-    }
-
     /** Performs a real Keystore operation so destructive actions are also auth-gated. */
     override fun requireAuthorized() {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
