@@ -40,7 +40,7 @@ internal object VaultFileCipher {
         val nonce = ByteArray(NONCE_BYTES)
         header.readFully(nonce)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(Cipher.DECRYPT_MODE, VaultKeyStore.getOrCreateKey(), GCMParameterSpec(TAG_BITS, nonce))
+            init(Cipher.DECRYPT_MODE, keyProvider.getOrCreateKey(), GCMParameterSpec(TAG_BITS, nonce))
             updateAAD(itemId.toByteArray(Charsets.UTF_8))
         }
         CipherInputStream(header, cipher).use { decrypted -> decrypted.copyTo(output, BUFFER_BYTES) }
