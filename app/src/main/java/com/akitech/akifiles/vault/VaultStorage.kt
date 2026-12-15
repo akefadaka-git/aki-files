@@ -50,6 +50,7 @@ class VaultStorage internal constructor(
     suspend fun export(itemId: String, output: OutputStream): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
+                keyProvider.requireAuthorized()
                 val source = encryptedFile(itemId)
                 val staging = File(root, ".export-" + UUID.randomUUID() + ".tmp")
                 try {
