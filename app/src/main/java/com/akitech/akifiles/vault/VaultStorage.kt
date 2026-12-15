@@ -74,9 +74,23 @@ class VaultStorage internal constructor(
     }
 
     fun hasLegacyItems(): Boolean = root.listFiles().orEmpty().any { file ->
-        file.isFile && file.name.endsWith(".akv") && runCatching {
-            file.inputStream().use { VaultFileCipher.isLegacy(it) }
-        }.getOrDefault(false)
+        file.isFile && (file.name.endsWith(".akv.legacy.bak") ||
+            (file.name.endsWith(".akv") && runCatching {
+                file.inputStream().use { VaultFileCipher.isLegacy(it) }
+            }.getOrDefault(false)))
+    }
+
+    /** Prepare the auth-bound key without replacing a missing key for existing AKV2 data. */
+    fun prepareAuthenticationKey() {
+        val currentCiphertextExists = root.listFiles().orEmpty().any { file ->
+            file.isFile && file.name.endsWith(".akv") && runCatching {
+                file.inputStream().use { VaultFileCipher.isCurrent(it) }
+            }.getOrDefault(false)
+        }
+        if (currentCiphertextExists && keyProvider.getExistingKey() == null) {
+            throw IOException("The vault key is unavailable. Existing encrypted data has been preserved; a replacement key was not created.")
+        }
+        keyProvider.getOrCreateKey()
     }
 
     /**
