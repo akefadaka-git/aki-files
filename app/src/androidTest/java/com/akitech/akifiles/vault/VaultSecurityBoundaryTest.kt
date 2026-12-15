@@ -3,15 +3,21 @@ package com.akitech.akifiles.vault
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.io.File
 import java.security.UnrecoverableKeyException
+import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 @RunWith(AndroidJUnit4::class)
 class VaultSecurityBoundaryTest {
@@ -22,7 +28,7 @@ class VaultSecurityBoundaryTest {
         val keys = MutableTestKeyProvider()
         val storage = VaultStorage(context, keys)
         val id = storage.import(ByteArrayInputStream("private".toByteArray())).getOrThrow()
-        val encrypted = java.io.File(context.noBackupFilesDir, "aki-vault/$id.akv")
+        val encrypted = File(context.noBackupFilesDir, "aki-vault/$id.akv")
         assertTrue(encrypted.isFile)
 
         keys.authorized = false
@@ -40,7 +46,7 @@ class VaultSecurityBoundaryTest {
         val keys = MutableTestKeyProvider()
         val storage = VaultStorage(context, keys)
         val id = storage.import(ByteArrayInputStream("never release".toByteArray())).getOrThrow()
-        val encrypted = java.io.File(context.noBackupFilesDir, "aki-vault/$id.akv")
+        val encrypted = File(context.noBackupFilesDir, "aki-vault/$id.akv")
         val output = ByteArrayOutputStream()
         keys.invalidated = true
 
@@ -48,7 +54,7 @@ class VaultSecurityBoundaryTest {
         val deletion = storage.delete(id)
 
         assertTrue(export.isFailure)
-        assertEquals("No plaintext may escape a failed decrypt", 0, output.size())
+        assertEquals(0, output.size())
         assertTrue(deletion.isFailure)
         assertTrue("Key loss must not silently destroy the only encrypted copy", encrypted.isFile)
     }
@@ -57,8 +63,8 @@ class VaultSecurityBoundaryTest {
     fun vaultCiphertextUsesPrivateNoBackupDirectoryAndOpaqueItemNames() = runBlocking {
         val storage = VaultStorage(context, MutableTestKeyProvider())
         val id = storage.import(ByteArrayInputStream("metadata".toByteArray())).getOrThrow()
-        val root = java.io.File(context.noBackupFilesDir, "aki-vault")
-        val encrypted = java.io.File(root, "$id.akv")
+        val root = File(context.noBackupFilesDir, "aki-vault")
+        val encrypted = File(root, "$id.akv")
 
         assertTrue(root.canonicalPath.startsWith(context.noBackupFilesDir.canonicalPath))
         assertTrue(encrypted.isFile)
@@ -71,26 +77,80 @@ class VaultSecurityBoundaryTest {
     fun logicalDeletionRemovesVaultDirectoryEntry() = runBlocking {
         val storage = VaultStorage(context, MutableTestKeyProvider())
         val id = storage.import(ByteArrayInputStream(byteArrayOf(1, 2, 3))).getOrThrow()
-        val encrypted = java.io.File(context.noBackupFilesDir, "aki-vault/$id.akv")
+        val encrypted = File(context.noBackupFilesDir, "aki-vault/$id.akv")
 
         storage.delete(id).getOrThrow()
 
         assertFalse(encrypted.exists())
     }
+
+    @Test
+    fun legacyMigrationReencryptsAndIsIdempotent() = runBlocking {
+        val keys = MutableTestKeyProvider()
+        val storage = VaultStorage(context, keys)
+        val id = "e6b1b24a-4a6a-4dd3-90c2-7f24f7d7a001"
+        val payload = ByteArray(128 * 1024) { (it * 17).toByte() }
+        val legacyFile = File(context.noBackupFilesDir, "aki-vault/$id.akv")
+        writeLegacyCiphertext(legacyFile, id, payload, keys.legacyKey)
+
+        val first = storage.migrateLegacyItems().getOrThrow()
+        val restored = ByteArrayOutputStream()
+        storage.export(id, restored).getOrThrow()
+        val second = storage.migrateLegacyItems().getOrThrow()
+
+        assertEquals(1, first.migrated)
+        assertArrayEquals(payload, restored.toByteArray())
+        assertEquals(0, second.migrated)
+        assertFalse(storage.hasLegacyItems())
+    }
+
+    @Test
+    fun unavailableLegacyKeyPreservesOriginalCiphertext() = runBlocking {
+        val keys = MutableTestKeyProvider().apply { legacyAvailable = false }
+        val storage = VaultStorage(context, keys)
+        val id = "e6b1b24a-4a6a-4dd3-90c2-7f24f7d7a002"
+        val file = File(context.noBackupFilesDir, "aki-vault/$id.akv")
+        writeLegacyCiphertext(file, id, "legacy".toByteArray(), keys.legacyKey)
+        val before = file.readBytes()
+
+        val result = storage.migrateLegacyItems()
+
+        assertTrue(result.isFailure)
+        assertArrayEquals(before, file.readBytes())
+        assertTrue(storage.hasLegacyItems())
+    }
+
+    private fun writeLegacyCiphertext(file: File, id: String, payload: ByteArray, key: SecretKey) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD(id.toByteArray(Charsets.UTF_8))
+        DataOutputStream(file.outputStream()).use { output ->
+            output.write(byteArrayOf(0x41, 0x4b, 0x56, 0x31))
+            output.write(cipher.iv)
+            output.write(cipher.doFinal(payload))
+        }
+    }
 }
 
 private class MutableTestKeyProvider : VaultKeyProvider {
-    private val key: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    private val currentKey: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    val legacyKey: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     var authorized = true
     var invalidated = false
+    var legacyAvailable = true
 
-    override fun getOrCreateKey(): SecretKey {
+    override fun getOrCreateKey(): SecretKey = getExistingKey()
+        ?: currentKey
+
+    override fun getExistingKey(): SecretKey {
         if (invalidated) throw UnrecoverableKeyException("Test key invalidation")
-        return key
+        return currentKey
     }
+
+    override fun getLegacyKey(): SecretKey? = if (legacyAvailable) legacyKey else null
 
     override fun requireAuthorized() {
         if (!authorized) throw SecurityException("Authentication window expired")
-        getOrCreateKey()
+        getExistingKey()
     }
 }
