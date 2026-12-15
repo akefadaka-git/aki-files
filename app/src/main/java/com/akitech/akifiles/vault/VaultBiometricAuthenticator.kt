@@ -15,7 +15,7 @@ class VaultBiometricAuthenticator(private val activity: FragmentActivity) {
     fun authenticate(onResult: (Result<Unit>) -> Unit) {
         try {
             // The key must exist before the OS records the user's authentication.
-            VaultKeyStore.getOrCreateKey()
+            VaultStorage(activity).prepareAuthenticationKey()
         } catch (error: Exception) {
             onResult(Result.failure(error))
             return
