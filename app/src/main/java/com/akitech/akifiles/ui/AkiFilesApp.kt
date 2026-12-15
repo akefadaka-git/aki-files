@@ -475,7 +475,9 @@ fun AkiFilesApp() {
                             groups, BrowserView.valueOf(viewMode), ItemScale.valueOf(itemScale), selectedUris,
                             onSelect = { if (it.uri in selectedUris) selectedUris.remove(it.uri) else selectedUris.add(it.uri) },
                             onOpen = { document ->
-                                if (document.isDirectory) {
+                                if (selectedUris.isNotEmpty()) {
+                                    if (document.uri in selectedUris) selectedUris.remove(document.uri) else selectedUris.add(document.uri)
+                                } else if (document.isDirectory) {
                                     currentDocument?.let { parents = parents + it }
                                     currentDocument = document
                                     searchQuery = ""
