@@ -91,7 +91,7 @@ class VaultSecurityBoundaryTest {
         val id = "e6b1b24a-4a6a-4dd3-90c2-7f24f7d7a001"
         val payload = ByteArray(128 * 1024) { (it * 17).toByte() }
         val legacyFile = File(context.noBackupFilesDir, "aki-vault/$id.akv")
-        writeLegacyCiphertext(legacyFile, id, payload, keys.legacyKey)
+        writeLegacyCiphertext(legacyFile, id, payload, keys.legacyFixtureKey)
 
         val first = storage.migrateLegacyItems().getOrThrow()
         val restored = ByteArrayOutputStream()
@@ -133,7 +133,7 @@ class VaultSecurityBoundaryTest {
         val storage = VaultStorage(context, keys)
         val id = "e6b1b24a-4a6a-4dd3-90c2-7f24f7d7a002"
         val file = File(context.noBackupFilesDir, "aki-vault/$id.akv")
-        writeLegacyCiphertext(file, id, "legacy".toByteArray(), keys.legacyKey)
+        writeLegacyCiphertext(file, id, "legacy".toByteArray(), keys.legacyFixtureKey)
         val before = file.readBytes()
 
         val result = storage.migrateLegacyItems()
@@ -157,7 +157,7 @@ class VaultSecurityBoundaryTest {
 
 private class MutableTestKeyProvider : VaultKeyProvider {
     private val currentKey: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-    val legacyKey: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    val legacyFixtureKey: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     var authorized = true
     var invalidated = false
     var missing = false
@@ -176,7 +176,7 @@ private class MutableTestKeyProvider : VaultKeyProvider {
         return if (missing) null else currentKey
     }
 
-    override fun getLegacyKey(): SecretKey? = if (legacyAvailable) legacyKey else null
+    override fun getLegacyKey(): SecretKey? = if (legacyAvailable) legacyFixtureKey else null
 
     override fun requireAuthorized() {
         if (!authorized) throw SecurityException("Authentication window expired")
