@@ -46,6 +46,21 @@ class VaultStorageTest {
     }
 
     @Test
+    fun listItems_returnsOpaqueEncryptedEntriesOnly() = runBlocking {
+        val storage = VaultStorage(context, TestVaultKeyProvider())
+        val originalName = "private-personal-document.txt"
+        val id = storage.import(ByteArrayInputStream(originalName.toByteArray())).getOrThrow()
+
+        val items = storage.listItems()
+        val listed = items.single { it.id == id }
+
+        assertTrue(listed.encryptedSize > 0L)
+        assertTrue(listed.id.matches(Regex("[a-fA-F0-9-]{36}")))
+        assertFalse(listed.id.contains(originalName))
+        storage.delete(id).getOrThrow()
+    }
+
+    @Test
     fun export_rejectsTamperedCiphertextWithoutReleasingPlaintext() = runBlocking {
         val payload = "confidential vault payload".toByteArray()
         val storage = VaultStorage(context, TestVaultKeyProvider())
