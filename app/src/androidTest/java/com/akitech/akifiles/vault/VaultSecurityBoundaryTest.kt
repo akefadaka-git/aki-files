@@ -102,6 +102,8 @@ class VaultSecurityBoundaryTest {
         assertTrue("Backup presence must keep legacy migration visible", storage.hasLegacyItems())
         assertTrue("Legacy key must remain available to decrypt the backup", keys.getLegacyKey() != null)
         assertFalse("Legacy key must not be retired", keys.legacyKeyDeleted)
+        assertTrue("Test backup cleanup", backup.delete())
+        assertTrue("Test replacement cleanup", original.delete())
     }
 
     @Test
@@ -122,6 +124,7 @@ class VaultSecurityBoundaryTest {
         assertArrayEquals(payload, restored.toByteArray())
         assertEquals(0, second.migrated)
         assertFalse(storage.hasLegacyItems())
+        assertTrue("Remove this test's migrated fixture", legacyFile.delete())
     }
 
     @Test
@@ -167,6 +170,7 @@ class VaultSecurityBoundaryTest {
         assertArrayEquals(payload, restored.toByteArray())
         assertFalse(backup.exists())
         assertTrue(target.isFile)
+        assertTrue("Remove this test's recovered fixture", target.delete())
     }
 
     @Test
@@ -183,6 +187,7 @@ class VaultSecurityBoundaryTest {
         assertTrue(result.isFailure)
         assertArrayEquals(before, file.readBytes())
         assertTrue(storage.hasLegacyItems())
+        assertTrue("Remove this test's unavailable-key fixture", file.delete())
     }
 
     private fun writeLegacyCiphertext(file: File, id: String, payload: ByteArray, key: SecretKey) {
