@@ -5,40 +5,18 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,54 +27,71 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
+import com.akitech.akifiles.storage.BuiltInViewer
+import com.akitech.akifiles.storage.DocumentOperations
+import com.akitech.akifiles.storage.FileOpenRouter
 import com.akitech.akifiles.vault.VaultBiometricAuthenticator
 import com.akitech.akifiles.vault.VaultKeyStore
 import com.akitech.akifiles.vault.VaultSession
 import com.akitech.akifiles.vault.VaultStorage
-import com.akitech.akifiles.storage.BuiltInViewer
-import com.akitech.akifiles.storage.DocumentOperations
-import com.akitech.akifiles.storage.FileOpenRouter
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+private enum class BrowserView(val label: String) { LIST("List"), DETAILS("Details"), TILES("Tiles"), CONTENT("Content") }
+private enum class ItemScale(val label: String, val columns: Int, val iconSize: Int) {
+    SMALL("Small", 4, 26), MEDIUM("Medium", 3, 36), LARGE("Large", 2, 48), EXTRA_LARGE("Extra large", 1, 64)
+}
+private enum class SortMode(val label: String) { NAME("Name"), TYPE("Type"), SIZE("Size"), MODIFIED("Modified") }
+private enum class GroupMode(val label: String) { NONE("None"), TYPE("File type"), DATE("Date"), FOLDERS("Folders first") }
+
+@OptIn(ExperimentalFoundationApi::class)
 @UnstableApi
 @Composable
 fun AkiFilesApp() {
     val context = LocalContext.current
-    val persistedTree = remember {
-        context.contentResolver.persistedUriPermissions
-            .firstOrNull { it.isReadPermission }
-            ?.uri
-    }
+    val persistedTree = remember { context.contentResolver.persistedUriPermissions.firstOrNull { it.isReadPermission }?.uri }
     var rootUri by remember { mutableStateOf<Uri?>(persistedTree) }
-    var rootDocument by remember { mutableStateOf<DocumentFile?>(null) }
     var currentDocument by remember { mutableStateOf<DocumentFile?>(null) }
     var parents by remember { mutableStateOf(emptyList<DocumentFile>()) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val entries = remember { mutableStateListOf<DocumentFile>() }
     val selectedUris = remember { mutableStateListOf<Uri>() }
     val scope = rememberCoroutineScope()
-    var pendingMove by remember { mutableStateOf(false) }
-    var showDeleteConfirmation by remember { mutableStateOf(false) }
+
+    var viewMode by rememberSaveable { mutableStateOf(BrowserView.TILES.name) }
+    var itemScale by rememberSaveable { mutableStateOf(ItemScale.MEDIUM.name) }
+    var sortMode by rememberSaveable { mutableStateOf(SortMode.NAME.name) }
+    var groupMode by rememberSaveable { mutableStateOf(GroupMode.FOLDERS.name) }
+    var viewMenu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var groupMenu by remember { mutableStateOf(false) }
+    var newMenu by remember { mutableStateOf(false) }
+    var propertiesTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var createDialog by remember { mutableStateOf(false) }
+    var createKind by remember { mutableStateOf("folder") }
+    var createName by remember { mutableStateOf("") }
+    var createMime by remember { mutableStateOf("text/plain") }
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var renameValue by remember { mutableStateOf("") }
-    var textViewerDocument by remember { mutableStateOf<DocumentFile?>(null) }
-    var pdfViewerDocument by remember { mutableStateOf<DocumentFile?>(null) }
-    var mediaPlayerDocument by remember { mutableStateOf<DocumentFile?>(null) }
-    var mediaPlayerIsVideo by remember { mutableStateOf(false) }
-    var galleryDocuments by remember { mutableStateOf(emptyList<DocumentFile>()) }
-    var galleryStartIndex by remember { mutableIntStateOf(0) }
+    var deleteDialog by remember { mutableStateOf(false) }
+    var textViewer by remember { mutableStateOf<DocumentFile?>(null) }
+    var pdfViewer by remember { mutableStateOf<DocumentFile?>(null) }
+    var mediaViewer by remember { mutableStateOf<DocumentFile?>(null) }
+    var mediaIsVideo by remember { mutableStateOf(false) }
+    var gallery by remember { mutableStateOf(emptyList<DocumentFile>()) }
+    var galleryIndex by remember { mutableIntStateOf(0) }
+
     val vaultUnlocked = VaultSession.unlocked
     var vaultUnlockCounter by remember { mutableIntStateOf(0) }
-    var vaultAuthError by remember { mutableStateOf<String?>(null) }
-    var legacyMigrationAvailable by remember { mutableStateOf(false) }
-    var showLegacyMigrationConfirmation by remember { mutableStateOf(false) }
+    var vaultError by remember { mutableStateOf<String?>(null) }
+    var legacyAvailable by remember { mutableStateOf(false) }
+    var migrationDialog by remember { mutableStateOf(false) }
     var migrationBusy by remember { mutableStateOf(false) }
     var migrationMessage by remember { mutableStateOf<String?>(null) }
 
@@ -107,33 +102,16 @@ fun AkiFilesApp() {
             VaultSession.lock()
         }
     }
-
     LaunchedEffect(vaultUnlocked) {
-        legacyMigrationAvailable = if (vaultUnlocked) {
-            withContext(Dispatchers.IO) { VaultStorage(context).hasLegacyItems() }
-        } else {
-            false
-        }
+        legacyAvailable = if (vaultUnlocked) withContext(Dispatchers.IO) { VaultStorage(context).hasLegacyItems() } else false
     }
 
-    val folderPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             } catch (_: SecurityException) {
-                try {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                } catch (_: SecurityException) {
-                    errorMessage = "Folder access could not be saved. Please choose the folder again."
-                }
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             }
             rootUri = uri
             searchQuery = ""
@@ -142,118 +120,128 @@ fun AkiFilesApp() {
         }
     }
 
-    val destinationPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            val destination = DocumentFile.fromTreeUri(context, uri)
-            if (destination == null || !destination.isDirectory) {
-                android.widget.Toast.makeText(context, "The selected destination is unavailable.", android.widget.Toast.LENGTH_LONG).show()
-            } else {
-                scope.launch {
-                    var failure: String? = null
-                    entries.filter { it.uri in selectedUris }.forEach { source ->
-                        val result = if (pendingMove) DocumentOperations.move(context, source, destination)
-                        else DocumentOperations.copy(context, source, destination)
-                        result.exceptionOrNull()?.let { if (failure == null) failure = it.message }
-                    }
-                    selectedUris.clear()
-                    refreshKey++
-                    android.widget.Toast.makeText(context, failure ?: if (pendingMove) "Move completed." else "Copy completed.", android.widget.Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
     LaunchedEffect(rootUri) {
-        val uri = rootUri
-        rootDocument = uri?.let { DocumentFile.fromTreeUri(context, it) }
-        currentDocument = rootDocument
+        currentDocument = rootUri?.let { DocumentFile.fromTreeUri(context, it) }
         parents = emptyList()
         refreshKey++
     }
-
     LaunchedEffect(currentDocument?.uri, refreshKey) {
         val folder = currentDocument
-        if (folder != null) {
+        if (folder == null) entries.clear() else {
             loading = true
             errorMessage = null
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    folder.listFiles().sortedWith(
-                        compareBy<DocumentFile> { !it.isDirectory }
-                            .thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
-                    )
-                }
-            }
+            val result = withContext(Dispatchers.IO) { runCatching { folder.listFiles().toList() } }
             entries.clear()
             result.onSuccess { entries.addAll(it) }
                 .onFailure { errorMessage = "Unable to read this folder. Check that access is still available." }
             loading = false
-        } else {
-            entries.clear()
         }
     }
 
-    val selectedEntries = entries.filter { it.uri in selectedUris }
-    val visibleEntries = entries.filter {
-        it.name.orEmpty().contains(searchQuery, ignoreCase = true)
+    val selected = entries.filter { it.uri in selectedUris }
+    val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) }
+    val sorted = filtered.sortedWith(when (SortMode.valueOf(sortMode)) {
+        SortMode.NAME -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
+        SortMode.TYPE -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { fileType(it).lowercase(Locale.ROOT) }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
+        SortMode.SIZE -> compareBy<DocumentFile> { !it.isDirectory }.thenByDescending { it.length() }
+        SortMode.MODIFIED -> compareBy<DocumentFile> { !it.isDirectory }.thenByDescending { it.lastModified() }
+    })
+    val groups = when (GroupMode.valueOf(groupMode)) {
+        GroupMode.NONE -> listOf("ALL ITEMS" to sorted)
+        GroupMode.FOLDERS -> sorted.groupBy { if (it.isDirectory) "FOLDERS" else "FILES" }.toList().sortedBy { if (it.first == "FOLDERS") 0 else 1 }
+        GroupMode.TYPE -> sorted.groupBy { if (it.isDirectory) "FOLDERS" else fileType(it).uppercase(Locale.ROOT) }.toList().sortedBy { it.first }
+        GroupMode.DATE -> sorted.groupBy { dateBucket(it.lastModified()) }.toList().sortedBy { it.first }
     }
 
-    if (showLegacyMigrationConfirmation) {
+    if (migrationDialog) {
         AlertDialog(
-            onDismissRequest = { if (!migrationBusy) showLegacyMigrationConfirmation = false },
+            onDismissRequest = { if (!migrationBusy) migrationDialog = false },
             title = { Text("Migrate existing vault items?") },
-            text = {
-                Text("AKI FILES will authenticate each legacy encrypted item, re-encrypt it with the current authentication-bound key, verify the replacement, and preserve the original if migration is interrupted.")
-            },
+            text = { Text("Each legacy item will be authenticated, re-encrypted and verified. Original encrypted data is preserved if migration is interrupted.") },
             confirmButton = {
-                TextButton(
-                    enabled = !migrationBusy,
-                    onClick = {
-                        showLegacyMigrationConfirmation = false
-                        migrationBusy = true
-                        scope.launch {
-                            val result = VaultStorage(context).migrateLegacyItems()
-                            result.onSuccess { report ->
-                                legacyMigrationAvailable = VaultStorage(context).hasLegacyItems()
-                                migrationMessage = "Migration complete: ${report.migrated} item(s) migrated; ${report.remaining} remaining."
-                            }.onFailure { error ->
-                                migrationMessage = error.message ?: "Migration failed. Original encrypted items were preserved."
-                            }
-                            migrationBusy = false
-                        }
+                TextButton(enabled = !migrationBusy, onClick = {
+                    migrationDialog = false
+                    migrationBusy = true
+                    scope.launch {
+                        val result = VaultStorage(context).migrateLegacyItems()
+                        result.onSuccess {
+                            legacyAvailable = VaultStorage(context).hasLegacyItems()
+                            migrationMessage = "Migration complete: " + it.migrated + " migrated; " + it.remaining + " remaining."
+                        }.onFailure { migrationMessage = it.message ?: "Migration failed; originals were preserved." }
+                        migrationBusy = false
                     }
-                ) { Text(if (migrationBusy) "Migrating…" else "Migrate securely") }
+                }) { Text(if (migrationBusy) "Migrating…" else "Migrate securely") }
             },
-            dismissButton = {
-                TextButton(enabled = !migrationBusy, onClick = { showLegacyMigrationConfirmation = false }) {
-                    Text("Cancel")
-                }
-            }
+            dismissButton = { TextButton(enabled = !migrationBusy, onClick = { migrationDialog = false }) { Text("Cancel") } }
         )
     }
 
-    if (showDeleteConfirmation) {
+    if (deleteDialog) {
         AlertDialog(
-            onDismissRequest = { showDeleteConfirmation = false },
+            onDismissRequest = { deleteDialog = false },
             title = { Text("Delete selected items?") },
-            text = { Text("The selected storage provider will be asked to delete ${selectedEntries.size} item(s). This action may not be undoable.") },
+            text = { Text("Ask the selected storage provider to delete " + selected.size + " item(s). This may not be undoable.") },
             confirmButton = {
                 TextButton(onClick = {
-                    showDeleteConfirmation = false
+                    deleteDialog = false
                     scope.launch {
-                        var failure: String? = null
-                        selectedEntries.forEach { item ->
-                            DocumentOperations.delete(item).exceptionOrNull()?.let { if (failure == null) failure = it.message }
-                        }
+                        var failures = 0
+                        selected.forEach { if (DocumentOperations.delete(it).isFailure) failures++ }
                         selectedUris.clear()
                         refreshKey++
-                        android.widget.Toast.makeText(context, failure ?: "Delete completed.", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(context, if (failures == 0) "Delete completed." else failures.toString() + " item(s) could not be deleted.", android.widget.Toast.LENGTH_LONG).show()
                     }
                 }) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { showDeleteConfirmation = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (createDialog) {
+        AlertDialog(
+            onDismissRequest = { createDialog = false },
+            title = { Text(if (createKind == "folder") "New folder" else "New file") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (createKind == "file") {
+                        Text("Choose file type")
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            listOf("TXT" to "text/plain", "MD" to "text/markdown", "CSV" to "text/csv").forEach { pair ->
+                                TextButton(onClick = {
+                                    createMime = pair.second
+                                    createName = when (pair.second) {
+                                        "text/csv" -> "New file.csv"
+                                        "text/markdown" -> "New file.md"
+                                        else -> "New file.txt"
+                                    }
+                                }) { Text(pair.first) }
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = createName, onValueChange = { createName = it }, singleLine = true, label = { Text("Name") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parent = currentDocument
+                    val name = createName.trim()
+                    if (parent == null || name.isBlank()) return@TextButton
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                check(parent.findFile(name) == null) { "An item with that name already exists." }
+                                val item = if (createKind == "folder") parent.createDirectory(name) else parent.createFile(createMime, name)
+                                item ?: error("The storage provider could not create this item.")
+                            }
+                        }
+                        android.widget.Toast.makeText(context, result.exceptionOrNull()?.message ?: "Created successfully.", android.widget.Toast.LENGTH_LONG).show()
+                        createDialog = false
+                        createName = ""
+                        refreshKey++
+                    }
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { createDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -261,9 +249,7 @@ fun AkiFilesApp() {
         AlertDialog(
             onDismissRequest = { renameTarget = null },
             title = { Text("Rename item") },
-            text = {
-                OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true, label = { Text("New name") })
-            },
+            text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true, label = { Text("New name") }) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -279,321 +265,347 @@ fun AkiFilesApp() {
         )
     }
 
-    Scaffold { padding ->
+    propertiesTarget?.let { item ->
+        AlertDialog(
+            onDismissRequest = { propertiesTarget = null },
+            title = { Text("Properties") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    PropertyLine("Name", item.name ?: "Unknown")
+                    PropertyLine("Kind", if (item.isDirectory) "Folder" else fileType(item))
+                    PropertyLine("MIME", item.type ?: "Not provided")
+                    PropertyLine("Size", if (item.isDirectory) "Provider-dependent" else formatSize(item.length()))
+                    PropertyLine("Modified", if (item.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.lastModified())) else "Not provided")
+                    PropertyLine("Location", item.uri.toString())
+                    PropertyLine("Readable / writable", item.canRead().toString() + " / " + item.canWrite().toString())
+                }
+            },
+            confirmButton = { TextButton(onClick = { propertiesTarget = null }) { Text("Close") } }
+        )
+    }
+
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = AppIdentity.NAME,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = AppIdentity.TAGLINE,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(AppIdentity.NAME, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                    Text("INTELLIGENT FILE SPACE  •  PRIVATE BY DESIGN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
-                TextButton(onClick = { folderPicker.launch(rootUri) }) {
-                    Text(if (rootUri == null) "Choose folder" else "Change folder")
-                }
+                TextButton(onClick = { folderPicker.launch(rootUri) }) { Text(if (rootUri == null) "Connect" else "Storage") }
             }
 
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Your files, your control", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Browse a folder you choose. AKI FILES does not request broad storage access.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(if (rootUri == null) "Your digital space, reimagined." else "Your files. In focus.", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Organize, discover and protect your digital world.", style = MaterialTheme.typography.bodySmall)
+                        Text("✦ AI ORGANIZATION  •  LOCAL-FIRST PRIVACY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    Text("⌁", style = MaterialTheme.typography.headlineLarge)
+                    Text("◈", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
 
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                )
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Secure vault", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                if (vaultUnlocked) "Authenticated for a short session"
-                                else "Encrypted storage protected by your device authentication",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Column(Modifier.weight(1f)) {
+                            Text("SECURE FOLDER", fontWeight = FontWeight.Bold)
+                            Text(if (vaultUnlocked) "Authenticated session active" else "Encrypted storage protected by device authentication", style = MaterialTheme.typography.bodySmall)
                         }
-                        Button(
-                            onClick = {
-                                val host = context as? FragmentActivity
-                                if (host == null) {
-                                    vaultAuthError = "Secure authentication is unavailable in this screen."
-                                } else {
-                                    vaultAuthError = null
-                                    VaultBiometricAuthenticator(host).authenticate { result ->
-                                        result.onSuccess { vaultUnlockCounter++ }
-                                            .onFailure { vaultAuthError = it.message ?: "Authentication was not completed." }
-                                    }
+                        Button(onClick = {
+                            val host = context as? FragmentActivity
+                            if (host == null) vaultError = "Secure authentication is unavailable."
+                            else {
+                                vaultError = null
+                                VaultBiometricAuthenticator(host).authenticate { result ->
+                                    result.onSuccess { vaultUnlockCounter++ }.onFailure { vaultError = it.message ?: "Authentication was not completed." }
                                 }
                             }
-                        ) {
-                            Text(if (vaultUnlocked) "Unlock again" else "Unlock")
-                        }
+                        }) { Text(if (vaultUnlocked) "Unlock again" else "Unlock") }
                     }
-                    if (vaultUnlocked && legacyMigrationAvailable) {
-                        TextButton(onClick = { showLegacyMigrationConfirmation = true }) {
-                            Text("Migrate existing vault items")
-                        }
-                    }
-                    if (migrationBusy) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                            Text(" Securing existing vault items…", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    migrationMessage?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    vaultAuthError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    }
+                    if (vaultUnlocked && legacyAvailable) TextButton(onClick = { migrationDialog = true }) { Text("Migrate existing vault items") }
+                    if (migrationBusy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp)); Text("  Securing existing items…") }
+                    migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    vaultError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
             }
 
-            if (rootUri != null) {
+            if (rootUri == null) {
+                Spacer(Modifier.weight(1f))
+                WelcomePanel { folderPicker.launch(null) }
+                Spacer(Modifier.weight(1f))
+            } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = currentDocument?.name ?: "Selected folder",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (parents.isNotEmpty()) {
-                        TextButton(onClick = {
-                            currentDocument = parents.last()
-                            parents = parents.dropLast(1)
-                            searchQuery = ""
-                        }) { Text("Up") }
+                    Column(Modifier.weight(1f)) {
+                        Text("MY WORKSPACE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(currentDocument?.name ?: "Storage", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    TextButton(onClick = { refreshKey++ }) { Text("Refresh") }
-                    TextButton(onClick = {
-                        galleryDocuments = entries.filter { item ->
-                            !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE
-                        }
-                        galleryStartIndex = 0
-                    }, enabled = entries.any { item -> !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE }) { Text("Gallery") }
+                    if (parents.isNotEmpty()) TextButton(onClick = {
+                        currentDocument = parents.last()
+                        parents = parents.dropLast(1)
+                        searchQuery = ""
+                    }) { Text("Up") }
+                    TextButton(onClick = { refreshKey++ }) { Text("↻ Refresh") }
                 }
                 OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Search this folder") }
+                    value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, label = { Text("Search files and folders") }, leadingIcon = { Text("⌕") }
                 )
-                if (selectedEntries.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("${selectedEntries.size} selected", style = MaterialTheme.typography.labelSmall)
-                        TextButton(onClick = { pendingMove = false; destinationPicker.launch(null) }) { Text("Copy") }
-                        TextButton(onClick = { pendingMove = true; destinationPicker.launch(null) }) { Text("Move") }
-                        TextButton(onClick = { renameTarget = selectedEntries.singleOrNull(); renameValue = renameTarget?.name.orEmpty() }, enabled = selectedEntries.size == 1) { Text("Rename") }
-                        TextButton(onClick = { showDeleteConfirmation = true }) { Text("Delete") }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Box {
+                        TextButton(onClick = { viewMenu = true }) { Text("View") }
+                        DropdownMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false }) {
+                            BrowserView.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { viewMode = mode.name; viewMenu = false }) }
+                            Divider()
+                            Text("ITEM SIZE", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            ItemScale.values().forEach { scale -> DropdownMenuItem(text = { Text(scale.label) }, onClick = { itemScale = scale.name; viewMenu = false }) }
+                        }
+                    }
+                    Box {
+                        TextButton(onClick = { sortMenu = true }) { Text("Sort") }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            SortMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { sortMode = mode.name; sortMenu = false }) }
+                        }
+                    }
+                    Box {
+                        TextButton(onClick = { groupMenu = true }) { Text("Group") }
+                        DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
+                            GroupMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { groupMode = mode.name; groupMenu = false }) }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        TextButton(onClick = { newMenu = true }) { Text("+ New") }
+                        DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
+                            DropdownMenuItem(text = { Text("Folder") }, onClick = { createKind = "folder"; createName = ""; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("Text file (.txt)") }, onClick = { createKind = "file"; createMime = "text/plain"; createName = "New file.txt"; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("Markdown (.md)") }, onClick = { createKind = "file"; createMime = "text/markdown"; createName = "New file.md"; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("CSV (.csv)") }, onClick = { createKind = "file"; createMime = "text/csv"; createName = "New file.csv"; createDialog = true; newMenu = false })
+                        }
+                    }
+                }
+
+                if (selected.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(selected.size.toString() + " selected", style = MaterialTheme.typography.labelSmall)
+                        TextButton(enabled = selected.size == 1 && !selected.single().isDirectory, onClick = {
+                            val item = selected.single()
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = item.type ?: "*/*"
+                                    putExtra(Intent.EXTRA_STREAM, item.uri)
+                                    clipData = android.content.ClipData.newUri(context.contentResolver, item.name, item.uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share file"))
+                            }.onFailure { android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show() }
+                        }) { Text("Share") }
+                        TextButton(enabled = selected.size == 1, onClick = { propertiesTarget = selected.singleOrNull() }) { Text("Properties") }
+                        TextButton(enabled = selected.size == 1, onClick = { renameTarget = selected.singleOrNull(); renameValue = renameTarget?.name.orEmpty() }) { Text("Rename") }
+                        TextButton(onClick = { deleteDialog = true }) { Text("Delete") }
                         TextButton(onClick = { selectedUris.clear() }) { Text("Clear") }
                     }
                 }
+
                 when {
-                    loading -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
-                            horizontalArrangement = Arrangement.Center
-                        ) { CircularProgressIndicator(modifier = Modifier.size(28.dp)) }
+                    loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    errorMessage != null -> EmptyState("Storage unavailable", errorMessage.orEmpty(), "Choose folder again") { folderPicker.launch(rootUri) }
+                    sorted.isEmpty() -> EmptyState(if (searchQuery.isBlank()) "Nothing here yet" else "No matching items", if (searchQuery.isBlank()) "Create a folder or file to get started." else "Try another search term.", if (searchQuery.isBlank()) "Create folder" else "Clear search") {
+                        if (searchQuery.isBlank()) { createKind = "folder"; createName = ""; createDialog = true } else searchQuery = ""
                     }
-                    errorMessage != null -> EmptyState(
-                        title = "Folder unavailable",
-                        message = errorMessage.orEmpty(),
-                        action = "Choose folder again",
-                        onAction = { folderPicker.launch(rootUri) }
-                    )
-                    visibleEntries.isEmpty() -> EmptyState(
-                        title = if (searchQuery.isBlank()) "This folder is empty" else "No matching files",
-                        message = if (searchQuery.isBlank()) {
-                            "Files and folders you can access will appear here."
-                        } else {
-                            "Try another name or clear your search."
-                        },
-                        action = if (searchQuery.isBlank()) null else "Clear search",
-                        onAction = { searchQuery = "" }
-                    )
-                    else -> LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(visibleEntries, key = { it.uri.toString() }) { document ->
-                            FileEntry(
-                                document = document,
-                                selected = document.uri in selectedUris,
-                                onLongClick = { if (document.uri !in selectedUris) selectedUris.add(document.uri) },
-                                onClick = {
-                                    if (selectedUris.isNotEmpty()) {
-                                        if (document.uri in selectedUris) selectedUris.remove(document.uri) else selectedUris.add(document.uri)
-                                    } else if (document.isDirectory) {
-                                        currentDocument?.let { parents = parents + it }
-                                        currentDocument = document
-                                        searchQuery = ""
-                                    } else {
-                                        val route = FileOpenRouter.resolve(document.type, document.name)
-                                        when (route.viewer) {
-                                            BuiltInViewer.TEXT -> textViewerDocument = document
-                                            BuiltInViewer.PDF -> pdfViewerDocument = document
-                                            BuiltInViewer.AUDIO -> { mediaPlayerDocument = document; mediaPlayerIsVideo = false }
-                                            BuiltInViewer.VIDEO -> { mediaPlayerDocument = document; mediaPlayerIsVideo = true }
-                                            BuiltInViewer.IMAGE -> {
-                                                val images = entries.filter { item ->
-                                                    !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE
-                                                }
-                                                galleryDocuments = images
-                                                galleryStartIndex = images.indexOfFirst { it.uri == document.uri }.let { if (it < 0) 0 else it }
-                                            }
-                                            else -> openDocument(context, document)
+                    else -> Box(Modifier.fillMaxWidth().weight(1f)) {
+                        BrowserContent(
+                            groups, BrowserView.valueOf(viewMode), ItemScale.valueOf(itemScale), selectedUris,
+                            onSelect = { if (it.uri in selectedUris) selectedUris.remove(it.uri) else selectedUris.add(it.uri) },
+                            onOpen = { document ->
+                                if (document.isDirectory) {
+                                    currentDocument?.let { parents = parents + it }
+                                    currentDocument = document
+                                    searchQuery = ""
+                                    selectedUris.clear()
+                                } else {
+                                    when (FileOpenRouter.resolve(document.type, document.name).viewer) {
+                                        BuiltInViewer.TEXT -> textViewer = document
+                                        BuiltInViewer.PDF -> pdfViewer = document
+                                        BuiltInViewer.AUDIO -> { mediaViewer = document; mediaIsVideo = false }
+                                        BuiltInViewer.VIDEO -> { mediaViewer = document; mediaIsVideo = true }
+                                        BuiltInViewer.IMAGE -> {
+                                            val images = entries.filter { !it.isDirectory && FileOpenRouter.resolve(it.type, it.name).viewer == BuiltInViewer.IMAGE }
+                                            gallery = images
+                                            galleryIndex = images.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
                                         }
+                                        else -> openDocument(context, document)
                                     }
                                 }
-                            )
-                        }
+                            },
+                            onProperties = { propertiesTarget = it }
+                        )
                     }
                 }
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-                EmptyState(
-                    title = "Start with a folder",
-                    message = "Choose a folder to browse its files. Android will ask you to grant access, and you can change that choice at any time.",
-                    action = "Choose a folder",
-                    onAction = { folderPicker.launch(null) }
-                )
-                Spacer(modifier = Modifier.weight(1f))
             }
-
-            Text(
-                text = "Private by default • Folder access is granted by you",
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("PRIVATE BY DEFAULT  •  STORAGE ACCESS CONTROLLED BY YOU", modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    textViewerDocument?.let { document ->
-        TextReaderDialog(document = document, onDismiss = { textViewerDocument = null })
-    }
-    pdfViewerDocument?.let { document ->
-        PdfReaderDialog(document = document, onDismiss = { pdfViewerDocument = null })
-    }
-    mediaPlayerDocument?.let { document ->
-        MediaPlayerDialog(document = document, isVideo = mediaPlayerIsVideo, onDismiss = { mediaPlayerDocument = null })
-    }
-    if (galleryDocuments.isNotEmpty()) {
-        ImageViewerDialog(images = galleryDocuments, startIndex = galleryStartIndex, onDismiss = { galleryDocuments = emptyList() })
-    }
+
+    textViewer?.let { TextReaderDialog(document = it, onDismiss = { textViewer = null }) }
+    pdfViewer?.let { PdfReaderDialog(document = it, onDismiss = { pdfViewer = null }) }
+    mediaViewer?.let { MediaPlayerDialog(document = it, isVideo = mediaIsVideo, onDismiss = { mediaViewer = null }) }
+    if (gallery.isNotEmpty()) ImageViewerDialog(images = gallery, startIndex = galleryIndex, onDismiss = { gallery = emptyList() })
 }
 
 @Composable
-private fun FileEntry(document: DocumentFile, selected: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
-    val name = document.name ?: "Unnamed item"
-    val details = if (document.isDirectory) {
-        "Folder"
-    } else {
-        listOfNotNull(
-            document.type?.substringAfter('/')?.uppercase(Locale.ROOT),
-            formatSize(document.length())
-        ).joinToString(" • ").ifBlank { "File" }
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (document.isDirectory) "📁" else "📄",
-                modifier = Modifier.padding(end = 12.dp),
-                style = MaterialTheme.typography.titleLarge
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = details,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Text(
-                text = if (document.isDirectory) "›" else "↗",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyState(
-    title: String,
-    message: String,
-    action: String?,
-    onAction: () -> Unit
+private fun BrowserContent(
+    groups: List<Pair<String, List<DocumentFile>>>,
+    view: BrowserView,
+    scale: ItemScale,
+    selectedUris: List<Uri>,
+    onSelect: (DocumentFile) -> Unit,
+    onOpen: (DocumentFile) -> Unit,
+    onProperties: (DocumentFile) -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("📂", style = MaterialTheme.typography.displaySmall)
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(
-            message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (action != null) Button(onClick = onAction) { Text(action) }
+    if (view == BrowserView.TILES) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(scale.columns), modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            groups.forEach { group ->
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+                gridItems(group.second, key = { it.uri.toString() }) { doc ->
+                    FileTile(doc, selectedUris.contains(doc.uri), onSelect, onOpen, onProperties)
+                }
+            }
+        }
+    } else {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            groups.forEach { group ->
+                item { Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+                items(group.second, key = { it.uri.toString() }) { doc ->
+                    when (view) {
+                        BrowserView.LIST -> FileRow(doc, selectedUris.contains(doc.uri), scale, false, onSelect, onOpen, onProperties)
+                        BrowserView.DETAILS -> FileRow(doc, selectedUris.contains(doc.uri), scale, true, onSelect, onOpen, onProperties)
+                        BrowserView.CONTENT -> FileContentCard(doc, selectedUris.contains(doc.uri), onSelect, onOpen, onProperties)
+                        BrowserView.TILES -> Unit
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileTile(doc: DocumentFile, selected: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
+    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(17.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(fileIcon(doc), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(vertical = 5.dp))
+            Text(doc.name ?: "Unnamed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (doc.isDirectory) "Folder" else formatSize(doc.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            TextButton(onClick = { onProperties(doc) }, contentPadding = PaddingValues(0.dp)) { Text("Properties", style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileRow(doc: DocumentFile, selected: Boolean, scale: ItemScale, details: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
+    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = if (scale == ItemScale.SMALL) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(fileIcon(doc), modifier = Modifier.size((scale.iconSize + 8).dp), style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.weight(1f)) {
+                Text(doc.name ?: "Unnamed", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (doc.isDirectory) "Folder" else fileType(doc) + "  •  " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (details) Text("Modified: " + if (doc.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(doc.lastModified())) else "Unknown", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { onProperties(doc) }) { Text("⋮") }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileContentCard(doc: DocumentFile, selected: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
+    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(18.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(fileIcon(doc), style = MaterialTheme.typography.displaySmall)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(doc.name ?: "Unnamed", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (doc.isDirectory) "Folder" else fileType(doc) + " • " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Tap to open  •  Long press to select", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            TextButton(onClick = { onProperties(doc) }) { Text("Info") }
+        }
+    }
+}
+
+@Composable
+private fun WelcomePanel(onChoose: () -> Unit) {
+    Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("◈", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+            Text("Welcome to your intelligent file space", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Connect a folder you choose to browse, organize, search and manage files. Your storage stays under your control.", style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = onChoose, modifier = Modifier.fillMaxWidth()) { Text("Choose storage folder") }
+            Text("No broad storage permission required.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun PropertyLine(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label.uppercase(Locale.ROOT), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        Text(value, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun EmptyState(title: String, message: String, action: String, onAction: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("◈", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onAction) { Text(action) }
+    }
+}
+
+private fun fileIcon(doc: DocumentFile): String {
+    if (doc.isDirectory) return "📁"
+    val type = doc.type.orEmpty().lowercase(Locale.ROOT)
+    val name = doc.name.orEmpty().lowercase(Locale.ROOT)
+    return when {
+        type.startsWith("image/") || name.matches(Regex(".*\\.(png|jpe?g|gif|webp|heic|bmp)$")) -> "🖼️"
+        type.startsWith("video/") || name.matches(Regex(".*\\.(mp4|mkv|mov|avi|webm)$")) -> "🎬"
+        type.startsWith("audio/") || name.matches(Regex(".*\\.(mp3|wav|aac|flac|ogg|m4a)$")) -> "🎵"
+        type == "application/pdf" || name.endsWith(".pdf") -> "📕"
+        name.matches(Regex(".*\\.(doc|docx|odt|rtf)$")) -> "📝"
+        name.matches(Regex(".*\\.(xls|xlsx|csv)$")) -> "📊"
+        name.matches(Regex(".*\\.(ppt|pptx)$")) -> "📽️"
+        name.matches(Regex(".*\\.(zip|rar|7z|tar|gz)$")) -> "🗜️"
+        name.matches(Regex(".*\\.(kt|java|py|js|ts|html|css|json|xml)$")) -> "💻"
+        type.startsWith("text/") -> "📄"
+        else -> "📦"
+    }
+}
+
+private fun fileType(doc: DocumentFile): String {
+    if (doc.isDirectory) return "Folder"
+    val mime = doc.type.orEmpty()
+    return mime.substringAfter('/', doc.name?.substringAfterLast('.', "File") ?: "File").uppercase(Locale.ROOT)
+}
+
+private fun dateBucket(timestamp: Long): String {
+    if (timestamp <= 0L) return "DATE UNKNOWN"
+    val age = System.currentTimeMillis() - timestamp
+    return when {
+        age < 86400000L -> "TODAY"
+        age < 604800000L -> "THIS WEEK"
+        age < 2592000000L -> "THIS MONTH"
+        else -> "OLDER"
     }
 }
 
@@ -605,17 +617,9 @@ private fun openDocument(context: android.content.Context, document: DocumentFil
     try {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
-        android.widget.Toast.makeText(
-            context,
-            "No installed app can open this file type.",
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
+        android.widget.Toast.makeText(context, "No installed app can open this file type.", android.widget.Toast.LENGTH_SHORT).show()
     } catch (_: SecurityException) {
-        android.widget.Toast.makeText(
-            context,
-            "Android could not grant access to this file.",
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
+        android.widget.Toast.makeText(context, "Android could not grant access to this file.", android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 
