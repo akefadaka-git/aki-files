@@ -158,12 +158,37 @@ class VaultStorage internal constructor(
         root.listFiles().orEmpty().filter { it.name.endsWith(".akv.legacy.bak") }.forEach { backup ->
             val targetName = backup.name.removePrefix(".").removeSuffix(".legacy.bak")
             val target = File(root, targetName)
-            if (target.exists()) backup.delete() else backup.renameTo(target)
+            val id = validateId(target.name.removeSuffix(".akv"))
+            // A path existing is not proof that the replacement was completely installed.
+            // Verify the AKV2 header and GCM tag before discarding the only legacy copy.
+            if (target.isFile && isAuthenticatedCurrentFile(target, id)) {
+                if (!backup.delete()) throw IOException("Could not remove the verified legacy migration backup.")
+            } else {
+                val damagedTarget = File(root, ".migration-$id-${UUID.randomUUID()}.invalid")
+                if (target.exists() && !target.renameTo(damagedTarget)) {
+                    throw IOException("Could not preserve the incomplete migration target; legacy backup retained.")
+                }
+                if (!backup.renameTo(target)) {
+                    if (damagedTarget.exists()) damagedTarget.renameTo(target)
+                    throw IOException("Could not restore the original legacy vault item; backup retained.")
+                }
+                damagedTarget.delete()
+            }
         }
         root.listFiles().orEmpty()
             .filter { it.name.startsWith(".migration-") && it.name.endsWith(".tmp") }
             .forEach { it.delete() }
     }
+
+    private fun isAuthenticatedCurrentFile(file: File, itemId: String): Boolean = runCatching {
+        file.inputStream().use { encrypted ->
+            if (!VaultFileCipher.isCurrent(encrypted)) return@runCatching false
+        }
+        file.inputStream().use { encrypted ->
+            VaultFileCipher.decrypt(encrypted, OutputStream.nullOutputStream(), itemId, keyProvider)
+        }
+        true
+    }.getOrDefault(false)
 
     private fun appendJournal(entry: String) {
         val journal = File(root, "migration-v2.journal")
