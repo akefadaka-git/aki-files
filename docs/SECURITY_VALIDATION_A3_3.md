@@ -13,7 +13,7 @@ Passing emulator tests validates application behavior under test doubles; it doe
 
 ## Physical-device acceptance matrix — outstanding
 
-Run on at least one API 30+ device with a Class 3 / BIOMETRIC_STRONG biometric enrolled and a secure screen lock configured.
+Run on API 28, API 29, and at least one API 30+ physical device. API 28-29 use secure device-credential confirmation for timed Keystore keys; biometric prompts are enabled only on API 30+ where the key is configured with authentication-type-aware timed authorization.
 
 1. Fresh install, configure PIN/password/pattern, enroll a strong biometric, create/import a vault item.
 2. Unlock with biometric; confirm import/export succeeds only inside the configured Keystore authentication window.
@@ -23,7 +23,9 @@ Run on at least one API 30+ device with a Class 3 / BIOMETRIC_STRONG biometric e
 6. Wait beyond the authentication window; verify export and delete fail until re-authentication.
 7. Background the app, lock the device, return; verify the UI session is locked and the Keystore independently rejects expired authorization.
 8. Remove biometric enrollment / change secure lock configuration; verify invalidated-key behavior is fail-closed and recovery never silently replaces the key.
-9. Repeat on a pre-Android 11 device if that OS range remains supported; device-credential fallback behavior differs by API level.
+9. On API 28 and API 29, verify the app explicitly launches secure device-credential confirmation and does not report biometric-only success. Confirm the real Keystore operation succeeds after the credential result.
+10. On API 30+, verify both strong biometric and device-credential fallback authorize the real Keystore operation.
+11. Repeat cancellation, failed authentication, expiry, background/lock lifecycle, and key invalidation on each supported API family.
 
 Record device model, Android build/API, security patch, biometric class/enrollment state, exact APK SHA, test date, and pass/fail evidence. Do not record biometric templates, PINs, passwords, or other secrets.
 
@@ -36,7 +38,8 @@ The legacy A3.2 alias is com.akitech.akifiles.vault.master.v1 and was generated 
 - Require successful device authentication before migration starts. Re-encrypt each item to a same-directory temporary file, authenticate the complete GCM tag, then atomically replace the original.
 - Persist a migration journal with per-item states so interruption/restart is safe and idempotent.
 - On any failure, retain the legacy key and every not-yet-migrated ciphertext; never delete or regenerate the only usable key.
-- Delete the legacy alias only after a complete inventory/reconciliation proves all items use the new key and the user confirms completion.
+- Treat failure to delete any legacy backup as a migration failure; count every `.akv.legacy.bak` file as a remaining legacy artifact.
+- Delete the legacy alias only after a complete inventory/reconciliation proves no legacy `.akv` ciphertext or legacy backup remains and the user confirms completion.
 - Provide an explicit recovery/export path for devices where the legacy key is missing or invalidated. Do not claim data recovery where cryptographic key material is unavailable.
 
 Implementation and migration tests are still required; this design note is not migration approval.
