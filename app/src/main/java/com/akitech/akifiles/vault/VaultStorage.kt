@@ -26,7 +26,8 @@ private object DiscardOutputStream : OutputStream() {
 /** App-private no-backup encrypted storage with authenticated, resumable legacy migration. */
 class VaultStorage internal constructor(
     context: Context,
-    private val keyProvider: VaultKeyProvider
+    private val keyProvider: VaultKeyProvider,
+    private val deleteLegacyBackup: (File) -> Boolean = { it.delete() }
 ) {
     constructor(context: Context) : this(context, VaultKeyStore)
 
@@ -148,7 +149,9 @@ class VaultStorage internal constructor(
                     }
                     // If cleanup is interrupted, startup migration recovery removes this backup
                     // only after verifying that the replacement path already exists.
-                    backup.delete()
+                    if (!deleteLegacyBackup(backup)) {
+                        throw IOException("The legacy migration backup could not be deleted; the legacy key was retained.")
+                    }
                     appendJournal("COMPLETE	$id")
                     migrated++
                 } finally {
@@ -156,10 +159,7 @@ class VaultStorage internal constructor(
                     encryptedTemp.delete()
                 }
             }
-            val remaining = root.listFiles().orEmpty().count { file ->
-                file.isFile && file.name.endsWith(".akv") &&
-                    runCatching { file.inputStream().use { VaultFileCipher.isLegacy(it) } }.getOrDefault(false)
-            }
+            val remaining = countLegacyArtifacts()
             if (remaining == 0) keyProvider.deleteLegacyKey()
             VaultMigrationReport(migrated, remaining)
         }
@@ -173,7 +173,9 @@ class VaultStorage internal constructor(
             // A path existing is not proof that the replacement was completely installed.
             // Verify the AKV2 header and GCM tag before discarding the only legacy copy.
             if (target.isFile && isAuthenticatedCurrentFile(target, id)) {
-                if (!backup.delete()) throw IOException("Could not remove the verified legacy migration backup.")
+                if (!deleteLegacyBackup(backup)) {
+                    throw IOException("Could not remove the verified legacy migration backup; the legacy key was retained.")
+                }
             } else {
                 val damagedTarget = File(root, ".migration-$id-${UUID.randomUUID()}.invalid")
                 if (target.exists() && !target.renameTo(damagedTarget)) {
@@ -200,6 +202,14 @@ class VaultStorage internal constructor(
         }
         true
     }.getOrDefault(false)
+
+    /** Counts both legacy ciphertext and staged legacy backups before key retirement. */
+    private fun countLegacyArtifacts(): Int = root.listFiles().orEmpty().count { file ->
+        file.isFile && (file.name.endsWith(".akv.legacy.bak") ||
+            (file.name.endsWith(".akv") && runCatching {
+                file.inputStream().use { VaultFileCipher.isLegacy(it) }
+            }.getOrDefault(false)))
+    }
 
     private fun appendJournal(entry: String) {
         val journal = File(root, "migration-v2.journal")
