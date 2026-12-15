@@ -85,6 +85,26 @@ class VaultSecurityBoundaryTest {
     }
 
     @Test
+    fun migrationRetainsLegacyBackupAndKeyWhenBackupDeletionFails() = runBlocking {
+        val keys = MutableTestKeyProvider()
+        val id = "e6b1b24a-4a6a-4dd3-90c2-7f24f7d7a004"
+        val root = File(context.noBackupFilesDir, "aki-vault")
+        val original = File(root, "$id.akv")
+        val backup = File(root, ".$id.akv.legacy.bak")
+        writeLegacyCiphertext(original, id, "preserve this original".toByteArray(), keys.legacyFixtureKey)
+        val storage = VaultStorage(context, keys) { false }
+
+        val result = storage.migrateLegacyItems()
+
+        assertTrue("Migration must fail when backup deletion fails", result.isFailure)
+        assertTrue("Legacy backup must remain available", backup.isFile)
+        assertTrue("Authenticated replacement must remain installed", original.isFile)
+        assertTrue("Backup presence must keep legacy migration visible", storage.hasLegacyItems())
+        assertTrue("Legacy key must remain available to decrypt the backup", keys.getLegacyKey() != null)
+        assertFalse("Legacy key must not be retired", keys.legacyKeyDeleted)
+    }
+
+    @Test
     fun legacyMigrationReencryptsAndIsIdempotent() = runBlocking {
         val keys = MutableTestKeyProvider()
         val storage = VaultStorage(context, keys)
@@ -185,6 +205,7 @@ private class MutableTestKeyProvider : VaultKeyProvider {
     var missing = false
     var keyCreations = 0
     var legacyAvailable = true
+    var legacyKeyDeleted = false
 
     override fun getOrCreateKey(): SecretKey {
         getExistingKey()?.let { return it }
@@ -198,7 +219,9 @@ private class MutableTestKeyProvider : VaultKeyProvider {
         return if (missing) null else currentKey
     }
 
-    override fun getLegacyKey(): SecretKey? = if (legacyAvailable) legacyFixtureKey else null
+    override fun getLegacyKey(): SecretKey? = if (legacyAvailable && !legacyKeyDeleted) legacyFixtureKey else null
+
+    override fun deleteLegacyKey() { legacyKeyDeleted = true }
 
     override fun requireAuthorized() {
         if (!authorized) throw SecurityException("Authentication window expired")
