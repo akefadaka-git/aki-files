@@ -26,6 +26,13 @@ class VaultStorageTest {
     }
 
     @Test
+    fun api28And29UseSecureDeviceCredentialInsteadOfBiometricForTimedKeystoreKeys() {
+        assertTrue(VaultBiometricAuthenticator.requiresDeviceCredentialConfirmation(28))
+        assertTrue(VaultBiometricAuthenticator.requiresDeviceCredentialConfirmation(29))
+        assertFalse(VaultBiometricAuthenticator.requiresDeviceCredentialConfirmation(30))
+    }
+
+    @Test
     fun importExport_roundTripsLargePayload() = runBlocking {
         val payload = ByteArray(768 * 1024) { index -> (index * 31).toByte() }
         val storage = VaultStorage(context, TestVaultKeyProvider())
