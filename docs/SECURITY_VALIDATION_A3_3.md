@@ -27,7 +27,7 @@ Run on at least one API 30+ device with a Class 3 / BIOMETRIC_STRONG biometric e
 
 Record device model, Android build/API, security patch, biometric class/enrollment state, exact APK SHA, test date, and pass/fail evidence. Do not record biometric templates, PINs, passwords, or other secrets.
 
-## Legacy unprotected-key migration — design gate
+## Legacy unprotected-key migration — implementation and validation
 
 The legacy A3.2 alias is com.akitech.akifiles.vault.master.v1 and was generated without user-authentication enforcement. The current A3.3 implementation deliberately refuses to reuse it. Migration must be an explicit, user-confirmed, authenticated re-encryption process:
 
