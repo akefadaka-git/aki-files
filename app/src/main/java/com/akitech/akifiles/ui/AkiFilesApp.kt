@@ -94,7 +94,6 @@ fun AkiFilesApp() {
 
     val vaultUnlocked = VaultSession.unlocked
     LaunchedEffect(Unit) { delay(700); splashVisible = false }
-    if (splashVisible) { SplashPanel(); return }
     var vaultUnlockCounter by remember { mutableIntStateOf(0) }
     var vaultError by remember { mutableStateOf<String?>(null) }
     var legacyAvailable by remember { mutableStateOf(false) }
@@ -144,6 +143,8 @@ fun AkiFilesApp() {
             loading = false
         }
     }
+
+    if (splashVisible) { SplashPanel(); return }
 
     val selected = entries.filter { it.uri in selectedUris }
     val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) && matchesFilter(it, FilterMode.valueOf(filterMode)) }
