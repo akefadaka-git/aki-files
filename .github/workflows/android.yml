@@ -79,14 +79,14 @@ jobs:
             echo "Repository: $GITHUB_REPOSITORY"
             echo "Commit: $(git rev-parse HEAD)"
             echo "Workflow run: $GITHUB_RUN_ID"
-            echo "Build variant: debug"
+            echo "Build variant: debug (A3.4 UI acceptance)"
             echo "Package: com.akitech.akifiles"
             echo "APK: app-debug.apk"
           } > app/build/outputs/apk/debug/BUILD_INFO.txt
       - name: Upload debug APK for physical-device acceptance
         uses: actions/upload-artifact@v4
         with:
-          name: aki-files-a3.3-physical-test-apk
+          name: aki-files-a3.4-ui-physical-test-apk
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/SHA256SUMS.txt
