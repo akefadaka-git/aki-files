@@ -15,9 +15,9 @@ Passing emulator tests validates application behavior under test doubles; it doe
 
 Run on API 28, API 29, and at least one API 30+ physical device. API 28-29 use secure device-credential confirmation for timed Keystore keys; biometric prompts are enabled only on API 30+ where the key is configured with authentication-type-aware timed authorization.
 
-1. Fresh install, configure PIN/password/pattern, enroll a strong biometric, create/import a vault item.
-2. Unlock with biometric; confirm import/export succeeds only inside the configured Keystore authentication window.
-3. Repeat using device credential fallback; confirm the system prompt offers the fallback and the vault operation succeeds.
+1. Fresh install and create/import a test vault item. Configure a secure PIN/password/pattern on every platform; enroll a strong biometric on API 30+.
+2. On API 30+, unlock with BIOMETRIC_STRONG and confirm the real Keystore operation succeeds. On API 28-29, use secure device-credential confirmation; biometric authentication is not the configured unlock path for the legacy timed key.
+3. On API 30+, repeat using device-credential fallback and confirm the system prompt offers the fallback and the vault operation succeeds. On API 28-29, device credential is the primary supported confirmation path.
 4. Cancel the prompt; confirm no unlock is granted and no vault operation succeeds.
 5. Present a non-matching biometric; confirm the prompt remains active or reports failure without granting access.
 6. Wait beyond the authentication window; verify export and delete fail until re-authentication.
