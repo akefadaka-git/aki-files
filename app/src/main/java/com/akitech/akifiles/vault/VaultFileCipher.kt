@@ -23,6 +23,12 @@ internal object VaultFileCipher {
         return magic.contentEquals(MAGIC_V1)
     }
 
+    fun isCurrent(input: InputStream): Boolean {
+        val magic = ByteArray(MAGIC_V2.size)
+        DataInputStream(input).use { it.readFully(magic) }
+        return magic.contentEquals(MAGIC_V2)
+    }
+
     fun encrypt(input: InputStream, output: OutputStream, itemId: String, keyProvider: VaultKeyProvider = VaultKeyStore) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, keyProvider.getOrCreateKey())
