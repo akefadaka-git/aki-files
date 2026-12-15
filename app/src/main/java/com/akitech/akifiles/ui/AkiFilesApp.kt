@@ -85,6 +85,7 @@ fun AkiFilesApp() {
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var renameValue by remember { mutableStateOf("") }
     var deleteDialog by remember { mutableStateOf(false) }
+    var pendingMove by remember { mutableStateOf(false) }
     var textViewer by remember { mutableStateOf<DocumentFile?>(null) }
     var pdfViewer by remember { mutableStateOf<DocumentFile?>(null) }
     var mediaViewer by remember { mutableStateOf<DocumentFile?>(null) }
@@ -123,6 +124,28 @@ fun AkiFilesApp() {
             searchQuery = ""
             parents = emptyList()
             errorMessage = null
+        }
+    }
+
+    val destinationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val destination = DocumentFile.fromTreeUri(context, uri)
+            if (destination == null || !destination.isDirectory) {
+                android.widget.Toast.makeText(context, "The selected destination is unavailable.", android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                scope.launch {
+                    var failures = 0
+                    selected.forEach { source ->
+                        val result = if (pendingMove) DocumentOperations.move(context, source, destination)
+                            else DocumentOperations.copy(context, source, destination)
+                        if (result.isFailure) failures++
+                    }
+                    selectedUris.clear()
+                    refreshKey++
+                    val action = if (pendingMove) "Move" else "Copy"
+                    android.widget.Toast.makeText(context, if (failures == 0) action + " completed." else failures.toString() + " item(s) could not be " + action.lowercase(Locale.ROOT) + "d.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
@@ -323,7 +346,7 @@ fun AkiFilesApp() {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(if (rootUri == null) "Your digital space, reimagined." else "Your files. In focus.", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("Organize, discover and protect your digital world.", style = MaterialTheme.typography.bodySmall)
-                        Text("✦ AI ORGANIZATION  •  LOCAL-FIRST PRIVACY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("✦ AI-READY  •  LOCAL-FIRST PRIVACY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                     Text("◈", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
                 }
@@ -398,7 +421,7 @@ fun AkiFilesApp() {
                         }
                     }
                     Box {
-                        TextButton(onClick = { groupMenu = true }) { Text("Group") }
+                        TextButton(onClick = { groupMenu = true }) { Text("Group By") }
                         DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
                             GroupMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { groupMode = mode.name; groupMenu = false }) }
                         }
@@ -432,6 +455,8 @@ fun AkiFilesApp() {
                                 context.startActivity(Intent.createChooser(intent, "Share file"))
                             }.onFailure { android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show() }
                         }) { Text("Share") }
+                        TextButton(onClick = { pendingMove = false; destinationPicker.launch(null) }) { Text("Copy") }
+                        TextButton(onClick = { pendingMove = true; destinationPicker.launch(null) }) { Text("Move") }
                         TextButton(enabled = selected.size == 1, onClick = { propertiesTarget = selected.singleOrNull() }) { Text("Properties") }
                         TextButton(enabled = selected.size == 1, onClick = { renameTarget = selected.singleOrNull(); renameValue = renameTarget?.name.orEmpty() }) { Text("Rename") }
                         TextButton(onClick = { deleteDialog = true }) { Text("Delete") }
