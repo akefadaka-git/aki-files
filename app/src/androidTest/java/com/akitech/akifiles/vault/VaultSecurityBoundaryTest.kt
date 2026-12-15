@@ -105,6 +105,29 @@ class VaultSecurityBoundaryTest {
     }
 
     @Test
+    fun missingCurrentKeyDoesNotCreateReplacementForExistingCiphertext() = runBlocking {
+        val keys = MutableTestKeyProvider()
+        val storage = VaultStorage(context, keys)
+        val id = storage.import(ByteArrayInputStream("must survive key loss".toByteArray())).getOrThrow()
+        val encrypted = File(context.noBackupFilesDir, "aki-vault/$id.akv")
+        val before = encrypted.readBytes()
+        val output = ByteArrayOutputStream()
+        keys.missing = true
+        val createsBefore = keys.keyCreations
+
+        val preflight = runCatching { storage.prepareAuthenticationKey() }
+        val export = storage.export(id, output)
+        val deletion = storage.delete(id)
+
+        assertTrue(preflight.isFailure)
+        assertTrue(export.isFailure)
+        assertTrue(deletion.isFailure)
+        assertEquals(0, output.size())
+        assertEquals(createsBefore, keys.keyCreations)
+        assertArrayEquals(before, encrypted.readBytes())
+    }
+
+    @Test
     fun unavailableLegacyKeyPreservesOriginalCiphertext() = runBlocking {
         val keys = MutableTestKeyProvider().apply { legacyAvailable = false }
         val storage = VaultStorage(context, keys)
@@ -137,20 +160,26 @@ private class MutableTestKeyProvider : VaultKeyProvider {
     val legacyKey: SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     var authorized = true
     var invalidated = false
+    var missing = false
+    var keyCreations = 0
     var legacyAvailable = true
 
-    override fun getOrCreateKey(): SecretKey = getExistingKey()
-        ?: currentKey
-
-    override fun getExistingKey(): SecretKey {
-        if (invalidated) throw UnrecoverableKeyException("Test key invalidation")
+    override fun getOrCreateKey(): SecretKey {
+        getExistingKey()?.let { return it }
+        keyCreations++
+        missing = false
         return currentKey
+    }
+
+    override fun getExistingKey(): SecretKey? {
+        if (invalidated) throw UnrecoverableKeyException("Test key invalidation")
+        return if (missing) null else currentKey
     }
 
     override fun getLegacyKey(): SecretKey? = if (legacyAvailable) legacyKey else null
 
     override fun requireAuthorized() {
         if (!authorized) throw SecurityException("Authentication window expired")
-        getExistingKey()
+        getExistingKey() ?: throw UnrecoverableKeyException("Test vault key is missing")
     }
 }
