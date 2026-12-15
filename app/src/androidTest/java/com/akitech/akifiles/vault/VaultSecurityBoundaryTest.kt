@@ -88,11 +88,11 @@ class VaultSecurityBoundaryTest {
     fun migrationRetainsLegacyBackupAndKeyWhenBackupDeletionFails() = runBlocking {
         val keys = MutableTestKeyProvider()
         val id = "e6b1b24a-4a6a-4dd3-90c2-7f24f7d7a004"
+        val storage = VaultStorage(context, keys) { false }
         val root = File(context.noBackupFilesDir, "aki-vault")
         val original = File(root, "$id.akv")
         val backup = File(root, ".$id.akv.legacy.bak")
         writeLegacyCiphertext(original, id, "preserve this original".toByteArray(), keys.legacyFixtureKey)
-        val storage = VaultStorage(context, keys) { false }
 
         val result = storage.migrateLegacyItems()
 
