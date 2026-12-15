@@ -4,12 +4,15 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 
-/** App-private no-backup encrypted storage with atomic imports and authenticated exports. */
+data class VaultMigrationReport(val migrated: Int, val remaining: Int)
+
+/** App-private no-backup encrypted storage with authenticated, resumable legacy migration. */
 class VaultStorage internal constructor(
     context: Context,
     private val keyProvider: VaultKeyProvider
@@ -25,9 +28,14 @@ class VaultStorage internal constructor(
         withContext(Dispatchers.IO) {
             runCatching {
                 val id = validateId(itemId)
-                val target = File(root, id + ".akv")
+                val target = File(root, "$id.akv")
                 check(!target.exists()) { "A vault item with this identifier already exists." }
-                val temp = File(root, "." + id + "." + UUID.randomUUID() + ".tmp")
+                if (root.listFiles().orEmpty().any { it.name.endsWith(".akv") } &&
+                    keyProvider.getExistingKey() == null
+                ) {
+                    throw IOException("The vault key is unavailable. Existing encrypted items were preserved.")
+                }
+                val temp = File(root, ".$id.${UUID.randomUUID()}.tmp")
                 try {
                     input.use { source -> temp.outputStream().use { encrypted -> VaultFileCipher.encrypt(source, encrypted, id, keyProvider) } }
                     if (!temp.renameTo(target)) throw IOException("Could not commit the encrypted vault item.")
@@ -48,10 +56,7 @@ class VaultStorage internal constructor(
                     source.inputStream().use { encrypted ->
                         staging.outputStream().use { plaintext -> VaultFileCipher.decrypt(encrypted, plaintext, validateId(itemId), keyProvider) }
                     }
-                    // Release plaintext only after the GCM authentication tag has passed.
-                    staging.inputStream().use { plaintext ->
-                        plaintext.copyTo(output)
-                    }
+                    staging.inputStream().use { plaintext -> plaintext.copyTo(output) }
                     output.flush()
                     Unit
                 } finally {
@@ -65,6 +70,92 @@ class VaultStorage internal constructor(
             keyProvider.requireAuthorized()
             val file = encryptedFile(itemId)
             if (!file.delete()) throw IOException("The encrypted vault item could not be deleted.")
+        }
+    }
+
+    fun hasLegacyItems(): Boolean = root.listFiles().orEmpty().any { file ->
+        file.isFile && file.name.endsWith(".akv") && runCatching {
+            file.inputStream().use { VaultFileCipher.isLegacy(it) }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Must be called only after the user explicitly confirms migration and completes
+     * the current-key authentication prompt. AKV1 originals remain recoverable until
+     * each authenticated AKV2 replacement has been atomically installed.
+     */
+    suspend fun migrateLegacyItems(): Result<VaultMigrationReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            keyProvider.requireAuthorized()
+            recoverInterruptedMigrations()
+            val legacyFiles = root.listFiles().orEmpty().filter { file ->
+                file.isFile && file.name.endsWith(".akv") &&
+                    runCatching { file.inputStream().use { VaultFileCipher.isLegacy(it) } }.getOrDefault(false)
+            }
+            if (legacyFiles.isEmpty()) return@runCatching VaultMigrationReport(0, 0)
+            if (keyProvider.getLegacyKey() == null) {
+                throw IOException("The legacy vault key is unavailable. Original encrypted items have been preserved.")
+            }
+            keyProvider.getOrCreateKey()
+            var migrated = 0
+            legacyFiles.forEach { original ->
+                val id = validateId(original.name.removeSuffix(".akv"))
+                val plainTemp = File(root, ".migration-$id-${UUID.randomUUID()}.plain.tmp")
+                val encryptedTemp = File(root, ".migration-$id-${UUID.randomUUID()}.akv.tmp")
+                val backup = File(root, ".$id.akv.legacy.bak")
+                try {
+                    appendJournal("START	$id")
+                    original.inputStream().use { encrypted ->
+                        plainTemp.outputStream().use { plaintext ->
+                            VaultFileCipher.decrypt(encrypted, plaintext, id, keyProvider)
+                        }
+                    }
+                    plainTemp.inputStream().use { plaintext ->
+                        encryptedTemp.outputStream().use { encrypted ->
+                            VaultFileCipher.encrypt(plaintext, encrypted, id, keyProvider)
+                        }
+                    }
+                    if (!original.renameTo(backup)) throw IOException("Could not stage the legacy vault item for migration.")
+                    if (!encryptedTemp.renameTo(original)) {
+                        backup.renameTo(original)
+                        throw IOException("Could not install the authenticated replacement. The original item was restored.")
+                    }
+                    // If cleanup is interrupted, startup migration recovery removes this backup
+                    // only after verifying that the replacement path already exists.
+                    backup.delete()
+                    appendJournal("COMPLETE	$id")
+                    migrated++
+                } finally {
+                    plainTemp.delete()
+                    encryptedTemp.delete()
+                }
+            }
+            val remaining = root.listFiles().orEmpty().count { file ->
+                file.isFile && file.name.endsWith(".akv") &&
+                    runCatching { file.inputStream().use { VaultFileCipher.isLegacy(it) } }.getOrDefault(false)
+            }
+            if (remaining == 0) keyProvider.deleteLegacyKey()
+            VaultMigrationReport(migrated, remaining)
+        }
+    }
+
+    private fun recoverInterruptedMigrations() {
+        root.listFiles().orEmpty().filter { it.name.endsWith(".akv.legacy.bak") }.forEach { backup ->
+            val targetName = backup.name.removePrefix(".").removeSuffix(".legacy.bak")
+            val target = File(root, targetName)
+            if (target.exists()) backup.delete() else backup.renameTo(target)
+        }
+        root.listFiles().orEmpty()
+            .filter { it.name.startsWith(".migration-") && it.name.endsWith(".tmp") }
+            .forEach { it.delete() }
+    }
+
+    private fun appendJournal(entry: String) {
+        val journal = File(root, "migration-v2.journal")
+        FileOutputStream(journal, true).use { stream ->
+            stream.write((entry + "
+").toByteArray(Charsets.UTF_8))
+            stream.fd.sync()
         }
     }
 
