@@ -10,33 +10,48 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
-/** Non-exportable AES-256 key that requires recent strong user authentication. */
+/** Versioned non-exportable AES-256 keys; v2 requires recent strong user authentication. */
 internal object VaultKeyStore : VaultKeyProvider {
     private const val STORE = "AndroidKeyStore"
-    private const val ALIAS = "com.akitech.akifiles.vault.master.v1"
+    private const val LEGACY_ALIAS = "com.akitech.akifiles.vault.master.v1"
+    private const val CURRENT_ALIAS = "com.akitech.akifiles.vault.master.v2"
     const val AUTHENTICATION_WINDOW_SECONDS = 30
 
     @Synchronized
-    override fun getOrCreateKey(): SecretKey {
+    override fun getExistingKey(): SecretKey? {
         val store = KeyStore.getInstance(STORE).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { existing ->
-            val info = KeyFactory.getInstance(existing.algorithm, STORE)
-                .getKeySpec(existing, KeyInfo::class.java)
-            check(info.isUserAuthenticationRequired) {
-                "An older vault key must be securely migrated before biometric protection can be enabled."
-            }
-            return existing
+        val existing = store.getKey(CURRENT_ALIAS, null) as? SecretKey ?: return null
+        val info = KeyFactory.getInstance(existing.algorithm, STORE)
+            .getKeySpec(existing, KeyInfo::class.java)
+        check(info.isUserAuthenticationRequired) {
+            "The current vault key does not enforce user authentication."
         }
+        return existing
+    }
 
+    @Synchronized
+    override fun getOrCreateKey(): SecretKey {
+        getExistingKey()?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
         generator.init(buildKeySpec())
         return generator.generateKey()
     }
 
-    /** Exposes the immutable policy spec for tests without requiring a configured lock screen. */
+    @Synchronized
+    override fun getLegacyKey(): SecretKey? {
+        val store = KeyStore.getInstance(STORE).apply { load(null) }
+        return store.getKey(LEGACY_ALIAS, null) as? SecretKey
+    }
+
+    @Synchronized
+    override fun deleteLegacyKey() {
+        val store = KeyStore.getInstance(STORE).apply { load(null) }
+        if (store.containsAlias(LEGACY_ALIAS)) store.deleteEntry(LEGACY_ALIAS)
+    }
+
     internal fun buildKeySpec(): KeyGenParameterSpec {
         val builder = KeyGenParameterSpec.Builder(
-            ALIAS,
+            CURRENT_ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
         )
             .setKeySize(256)
@@ -56,16 +71,12 @@ internal object VaultKeyStore : VaultKeyProvider {
         return builder.build()
     }
 
-    /** Performs a real Keystore operation so destructive actions are also auth-gated. */
+    /** Performs a real Keystore operation; never creates a replacement key during authorization. */
     override fun requireAuthorized() {
+        val key = getExistingKey()
+            ?: throw IllegalStateException("The vault key is unavailable. Encrypted data has been preserved.")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         cipher.doFinal(byteArrayOf())
-    }
-
-    @Synchronized
-    fun deleteKey() {
-        val store = KeyStore.getInstance(STORE).apply { load(null) }
-        if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS)
     }
 }
