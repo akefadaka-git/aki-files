@@ -7,6 +7,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import javax.crypto.KeyGenerator
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -17,9 +18,24 @@ class VaultStorageTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    fun productionVaultKeyRequiresRecentUserAuthentication() {
+        val spec = VaultKeyStore.buildKeySpec()
+
+        assertTrue(spec.isUserAuthenticationRequired)
+        assertTrue(spec.userAuthenticationValidityDurationSeconds > 0)
+    }
+
+    @Test
+    fun api28And29UseSecureDeviceCredentialInsteadOfBiometricForTimedKeystoreKeys() {
+        assertTrue(VaultBiometricAuthenticator.requiresDeviceCredentialConfirmation(28))
+        assertTrue(VaultBiometricAuthenticator.requiresDeviceCredentialConfirmation(29))
+        assertFalse(VaultBiometricAuthenticator.requiresDeviceCredentialConfirmation(30))
+    }
+
+    @Test
     fun importExport_roundTripsLargePayload() = runBlocking {
         val payload = ByteArray(768 * 1024) { index -> (index * 31).toByte() }
-        val storage = VaultStorage(context)
+        val storage = VaultStorage(context, TestVaultKeyProvider())
         val id = storage.import(ByteArrayInputStream(payload)).getOrThrow()
         val restored = ByteArrayOutputStream()
 
@@ -32,7 +48,7 @@ class VaultStorageTest {
     @Test
     fun export_rejectsTamperedCiphertextWithoutReleasingPlaintext() = runBlocking {
         val payload = "confidential vault payload".toByteArray()
-        val storage = VaultStorage(context)
+        val storage = VaultStorage(context, TestVaultKeyProvider())
         val id = storage.import(ByteArrayInputStream(payload)).getOrThrow()
         val encrypted = java.io.File(context.noBackupFilesDir, "aki-vault/" + id + ".akv")
         val bytes = encrypted.readBytes()
@@ -49,7 +65,7 @@ class VaultStorageTest {
 
     @Test
     fun import_rejectsDuplicateIdentifiers() = runBlocking {
-        val storage = VaultStorage(context)
+        val storage = VaultStorage(context, TestVaultKeyProvider())
         val id = UUID.randomUUID().toString()
         storage.import(ByteArrayInputStream(byteArrayOf(1, 2, 3)), id).getOrThrow()
 
@@ -60,7 +76,7 @@ class VaultStorageTest {
     }
     @Test
     fun export_doesNotCloseCallerOwnedOutputStream() = runBlocking {
-        val storage = VaultStorage(context)
+        val storage = VaultStorage(context, TestVaultKeyProvider())
         val id = storage.import(ByteArrayInputStream(byteArrayOf(7, 8, 9))).getOrThrow()
         var closed = false
         val output = object : java.io.ByteArrayOutputStream() {
@@ -79,7 +95,7 @@ class VaultStorageTest {
 
     @Test
     fun export_rejectsCiphertextMovedToAnotherItemIdentifier() = runBlocking {
-        val storage = VaultStorage(context)
+        val storage = VaultStorage(context, TestVaultKeyProvider())
         val first = storage.import(ByteArrayInputStream("first".toByteArray())).getOrThrow()
         val second = storage.import(ByteArrayInputStream("second".toByteArray())).getOrThrow()
         val directory = java.io.File(context.noBackupFilesDir, "aki-vault")
@@ -99,4 +115,12 @@ class VaultStorageTest {
         storage.delete(second).getOrThrow()
     }
 
+}
+
+private class TestVaultKeyProvider : VaultKeyProvider {
+    private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+
+    override fun getOrCreateKey() = key
+
+    override fun requireAuthorized() = Unit
 }
