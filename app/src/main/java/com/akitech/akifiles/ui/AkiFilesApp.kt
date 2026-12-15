@@ -34,6 +34,7 @@ import com.akitech.akifiles.vault.VaultBiometricAuthenticator
 import com.akitech.akifiles.vault.VaultKeyStore
 import com.akitech.akifiles.vault.VaultSession
 import com.akitech.akifiles.vault.VaultStorage
+import com.akitech.akifiles.vault.VaultItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,8 +54,15 @@ private enum class FilterMode(val label: String) { ALL("All items"), FOLDERS("Fo
 @Composable
 fun AkiFilesApp() {
     val context = LocalContext.current
-    val persistedTree = remember { context.contentResolver.persistedUriPermissions.firstOrNull { it.isReadPermission }?.uri }
-    var rootUri by remember { mutableStateOf<Uri?>(persistedTree) }
+    val initialStorageRoots = remember {
+        context.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission }
+            .map { it.uri }
+            .distinct()
+    }
+    var storageRoots by remember { mutableStateOf(initialStorageRoots) }
+    var rootUri by remember { mutableStateOf<Uri?>(initialStorageRoots.firstOrNull()) }
+    var storageMenu by remember { mutableStateOf(false) }
     var currentDocument by remember { mutableStateOf<DocumentFile?>(null) }
     var parents by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -101,6 +109,10 @@ fun AkiFilesApp() {
     var migrationDialog by remember { mutableStateOf(false) }
     var migrationBusy by remember { mutableStateOf(false) }
     var migrationMessage by remember { mutableStateOf<String?>(null) }
+    var vaultItems by remember { mutableStateOf(emptyList<VaultItem>()) }
+    var showVaultBrowser by remember { mutableStateOf(false) }
+    var vaultDeleteTarget by remember { mutableStateOf<String?>(null) }
+    var vaultExportTarget by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(vaultUnlockCounter) {
         if (vaultUnlockCounter > 0) {
@@ -110,20 +122,67 @@ fun AkiFilesApp() {
         }
     }
     LaunchedEffect(vaultUnlocked) {
-        legacyAvailable = if (vaultUnlocked) withContext(Dispatchers.IO) { VaultStorage(context).hasLegacyItems() } else false
+        if (vaultUnlocked) {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { VaultStorage(context).listItems() to VaultStorage(context).hasLegacyItems() }
+            }
+            result.onSuccess {
+                vaultItems = it.first
+                legacyAvailable = it.second
+            }.onFailure {
+                vaultItems = emptyList()
+                legacyAvailable = false
+                vaultError = it.message ?: "The secure folder could not be opened."
+            }
+        } else {
+            vaultItems = emptyList()
+            legacyAvailable = false
+            showVaultBrowser = false
+        }
+    }
+
+    val vaultExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val itemId = vaultExportTarget
+        if (uri != null && itemId != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("Android could not create the export file.")
+                        output.use { VaultStorage(context).export(itemId, it).getOrThrow() }
+                    }
+                }
+                result.onFailure { vaultError = it.message ?: "Secure export failed." }
+                result.onSuccess { android.widget.Toast.makeText(context, "Secure item exported.", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+        vaultExportTarget = null
     }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            } catch (_: SecurityException) {
-                runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val permission = runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }.recoverCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            rootUri = uri
-            searchQuery = ""
-            parents = emptyList()
-            errorMessage = null
+            val hasGrant = permission.isSuccess || context.contentResolver.persistedUriPermissions.any {
+                it.uri == uri && it.isReadPermission
+            }
+            if (hasGrant) {
+                storageRoots = (context.contentResolver.persistedUriPermissions
+                    .filter { it.isReadPermission }.map { it.uri } + uri).distinct()
+                rootUri = uri
+                searchQuery = ""
+                parents = emptyList()
+                selectedUris.clear()
+                errorMessage = null
+            } else {
+                errorMessage = "Android did not grant persistent access to that storage location. Choose it again."
+            }
         }
     }
 
@@ -308,6 +367,63 @@ fun AkiFilesApp() {
         }, confirmButton = { TextButton(onClick = { aboutDialog = false }) { Text("Close") } })
     }
 
+    if (showVaultBrowser && vaultUnlocked) {
+        AlertDialog(
+            onDismissRequest = { showVaultBrowser = false },
+            title = { Text("Secure Folder") },
+            text = {
+                Column(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Encrypted items stay inside app-private storage. Names are intentionally not exposed outside the vault.")
+                    if (vaultItems.isEmpty()) {
+                        Text("No encrypted items yet.")
+                    } else {
+                        LazyColumn {
+                            items(vaultItems, key = { it.id }) { item ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Secure item " + item.id.take(8), fontWeight = FontWeight.Medium)
+                                        Text(formatSize(item.encryptedSize), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(onClick = {
+                                        vaultExportTarget = item.id
+                                        vaultExportPicker.launch("AKI-Secure-" + item.id.take(8) + ".bin")
+                                    }) { Text("Export") }
+                                    TextButton(onClick = { vaultDeleteTarget = item.id }) { Text("Delete") }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text("Close") } }
+        )
+    }
+
+    vaultDeleteTarget?.let { itemId ->
+        AlertDialog(
+            onDismissRequest = { vaultDeleteTarget = null },
+            title = { Text("Delete encrypted item?") },
+            text = { Text("This permanently removes the selected encrypted item after a valid authentication check.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vaultDeleteTarget = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { VaultStorage(context).delete(itemId) }
+                        result.onSuccess {
+                            vaultItems = withContext(Dispatchers.IO) { VaultStorage(context).listItems() }
+                        }.onFailure {
+                            vaultError = it.message ?: "The secure item could not be deleted. Unlock again if the session expired."
+                        }
+                    }
+                }) { Text("Delete securely") }
+            },
+            dismissButton = { TextButton(onClick = { vaultDeleteTarget = null }) { Text("Cancel") } }
+        )
+    }
+
     propertiesTarget?.let { item ->
         AlertDialog(
             onDismissRequest = { propertiesTarget = null },
@@ -338,7 +454,31 @@ fun AkiFilesApp() {
                     Text("INTELLIGENT FILE SPACE  •  PRIVATE BY DESIGN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
                 TextButton(onClick = { aboutDialog = true }) { Text("About") }
-                TextButton(onClick = { folderPicker.launch(rootUri) }) { Text(if (rootUri == null) "Connect" else "Storage") }
+                Box {
+                    TextButton(onClick = { storageMenu = true }) {
+                        Text(if (storageRoots.isEmpty()) "Connect storage" else "Storages (" + storageRoots.size + ")")
+                    }
+                    DropdownMenu(expanded = storageMenu, onDismissRequest = { storageMenu = false }) {
+                        storageRoots.forEachIndexed { index, uri ->
+                            val label = DocumentFile.fromTreeUri(context, uri)?.name ?: "Storage " + (index + 1)
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    rootUri = uri
+                                    searchQuery = ""
+                                    selectedUris.clear()
+                                    parents = emptyList()
+                                    storageMenu = false
+                                }
+                            )
+                        }
+                        if (storageRoots.isNotEmpty()) Divider()
+                        DropdownMenuItem(
+                            text = { Text("＋ Add storage location") },
+                            onClick = { storageMenu = false; folderPicker.launch(null) }
+                        )
+                    }
+                }
             }
 
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
@@ -359,16 +499,20 @@ fun AkiFilesApp() {
                             Text("SECURE FOLDER", fontWeight = FontWeight.Bold)
                             Text(if (vaultUnlocked) "Authenticated session active" else "Encrypted storage protected by device authentication", style = MaterialTheme.typography.bodySmall)
                         }
-                        Button(onClick = {
-                            val host = context as? FragmentActivity
-                            if (host == null) vaultError = "Secure authentication is unavailable."
-                            else {
-                                vaultError = null
-                                VaultBiometricAuthenticator(host).authenticate { result ->
-                                    result.onSuccess { vaultUnlockCounter++ }.onFailure { vaultError = it.message ?: "Authentication was not completed." }
+                        if (vaultUnlocked) {
+                            Button(onClick = { showVaultBrowser = true }) { Text("Open Secure Folder") }
+                        } else {
+                            Button(onClick = {
+                                val host = context as? FragmentActivity
+                                if (host == null) vaultError = "Secure authentication is unavailable."
+                                else {
+                                    vaultError = null
+                                    VaultBiometricAuthenticator(host).authenticate { result ->
+                                        result.onSuccess { vaultUnlockCounter++ }.onFailure { vaultError = it.message ?: "Authentication was not completed." }
+                                    }
                                 }
-                            }
-                        }) { Text(if (vaultUnlocked) "Unlock again" else "Unlock") }
+                            }) { Text("Unlock") }
+                        }
                     }
                     if (vaultUnlocked && legacyAvailable) TextButton(onClick = { migrationDialog = true }) { Text("Migrate existing vault items") }
                     if (migrationBusy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp)); Text("  Securing existing items…") }
@@ -457,6 +601,41 @@ fun AkiFilesApp() {
                         }) { Text("Share") }
                         TextButton(onClick = { pendingMove = false; destinationPicker.launch(null) }) { Text("Copy") }
                         TextButton(onClick = { pendingMove = true; destinationPicker.launch(null) }) { Text("Move") }
+                        TextButton(
+                            enabled = selected.isNotEmpty() && selected.none { it.isDirectory },
+                            onClick = {
+                                if (!vaultUnlocked) {
+                                    vaultError = "Unlock Secure Folder before moving files into it."
+                                } else {
+                                    val sources = selected.toList()
+                                    scope.launch {
+                                        var moved = 0
+                                        var failures = 0
+                                        sources.forEach { source ->
+                                            val imported = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    val input = context.contentResolver.openInputStream(source.uri)
+                                                        ?: error("Could not read " + (source.name ?: "selected file"))
+                                                    VaultStorage(context).import(input).getOrThrow()
+                                                }
+                                            }
+                                            if (imported.isSuccess) {
+                                                val deletion = DocumentOperations.delete(source)
+                                                if (deletion.isSuccess) moved++ else failures++
+                                            } else failures++
+                                        }
+                                        selectedUris.clear()
+                                        refreshKey++
+                                        vaultItems = withContext(Dispatchers.IO) { VaultStorage(context).listItems() }
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            moved.toString() + " file(s) moved into Secure Folder; " + failures.toString() + " item(s) need attention.",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        ) { Text("Move to Secure Folder") }
                         TextButton(enabled = selected.size == 1, onClick = { propertiesTarget = selected.singleOrNull() }) { Text("Properties") }
                         TextButton(enabled = selected.size == 1, onClick = { renameTarget = selected.singleOrNull(); renameValue = renameTarget?.name.orEmpty() }) { Text("Rename") }
                         TextButton(onClick = { deleteDialog = true }) { Text("Delete") }
