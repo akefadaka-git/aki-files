@@ -12,6 +12,8 @@ import java.util.UUID
 
 data class VaultMigrationReport(val migrated: Int, val remaining: Int)
 
+data class VaultItem(val id: String, val encryptedSize: Long, val modifiedAt: Long)
+
 /** Discards authenticated plaintext without retaining it in memory or on disk. */
 private object DiscardOutputStream : OutputStream() {
     override fun write(value: Int) = Unit
@@ -50,6 +52,10 @@ class VaultStorage internal constructor(
                 val temp = File(root, ".$id.${UUID.randomUUID()}.tmp")
                 try {
                     input.use { source -> temp.outputStream().use { encrypted -> VaultFileCipher.encrypt(source, encrypted, id, keyProvider) } }
+                    // Authenticate and verify the complete ciphertext before making the item visible.
+                    temp.inputStream().use { encrypted ->
+                        VaultFileCipher.decrypt(encrypted, DiscardOutputStream, id, keyProvider)
+                    }
                     if (!temp.renameTo(target)) throw IOException("Could not commit the encrypted vault item.")
                     id
                 } catch (error: Exception) {
@@ -85,6 +91,19 @@ class VaultStorage internal constructor(
             if (!file.delete()) throw IOException("The encrypted vault item could not be deleted.")
         }
     }
+
+    /** Lists opaque encrypted entries only; original names and plaintext metadata are never exposed. */
+    fun listItems(): List<VaultItem> = root.listFiles().orEmpty()
+        .asSequence()
+        .filter { it.isFile && it.name.endsWith(".akv") && !it.name.endsWith(".akv.legacy.bak") }
+        .mapNotNull { file ->
+            val id = file.name.removeSuffix(".akv")
+            if (runCatching { validateId(id) }.isSuccess) {
+                VaultItem(id, file.length(), file.lastModified())
+            } else null
+        }
+        .sortedByDescending { it.modifiedAt }
+        .toList()
 
     fun hasLegacyItems(): Boolean = root.listFiles().orEmpty().any { file ->
         file.isFile && (file.name.endsWith(".akv.legacy.bak") ||
