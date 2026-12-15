@@ -128,6 +128,28 @@ class VaultSecurityBoundaryTest {
     }
 
     @Test
+    fun interruptedMigrationRestoresLegacyBackupWhenReplacementIsCorrupt() = runBlocking {
+        val keys = MutableTestKeyProvider()
+        val storage = VaultStorage(context, keys)
+        val id = "e6b1b24a-4a6a-4dd3-90c2-7f24f7d7a003"
+        val root = File(context.noBackupFilesDir, "aki-vault")
+        val target = File(root, "$id.akv")
+        val backup = File(root, ".$id.akv.legacy.bak")
+        val payload = "recover original legacy ciphertext".toByteArray()
+        writeLegacyCiphertext(backup, id, payload, keys.legacyFixtureKey)
+        target.writeBytes(byteArrayOf(0x41, 0x4b, 0x56, 0x32, 0x01))
+
+        val report = storage.migrateLegacyItems().getOrThrow()
+        val restored = ByteArrayOutputStream()
+        storage.export(id, restored).getOrThrow()
+
+        assertEquals(1, report.migrated)
+        assertArrayEquals(payload, restored.toByteArray())
+        assertFalse(backup.exists())
+        assertTrue(target.isFile)
+    }
+
+    @Test
     fun unavailableLegacyKeyPreservesOriginalCiphertext() = runBlocking {
         val keys = MutableTestKeyProvider().apply { legacyAvailable = false }
         val storage = VaultStorage(context, keys)
