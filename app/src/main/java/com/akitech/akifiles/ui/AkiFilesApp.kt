@@ -630,9 +630,20 @@ private fun EmptyState(title: String, message: String, action: String, onAction:
 }
 
 private fun fileIcon(doc: DocumentFile): String {
-    if (doc.isDirectory) return "📁"
-    val type = doc.type.orEmpty().lowercase(Locale.ROOT)
     val name = doc.name.orEmpty().lowercase(Locale.ROOT)
+    if (doc.isDirectory) return when (name) {
+        "dcim", "pictures", "photos", "images" -> "🖼️"
+        "movies", "videos" -> "🎬"
+        "music", "audio", "sounds" -> "🎵"
+        "documents", "docs" -> "📚"
+        "downloads" -> "📥"
+        "android" -> "🤖"
+        "backups", "backup" -> "🗄️"
+        "secure", "vault", "secure folder" -> "🔒"
+        "archives", "compressed" -> "🗜️"
+        else -> "📁"
+    }
+    val type = doc.type.orEmpty().lowercase(Locale.ROOT)
     return when {
         type.startsWith("image/") || name.matches(Regex(".*\\.(png|jpe?g|gif|webp|heic|bmp)$")) -> "🖼️"
         type.startsWith("video/") || name.matches(Regex(".*\\.(mp4|mkv|mov|avi|webm)$")) -> "🎬"
