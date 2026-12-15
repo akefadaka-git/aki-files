@@ -530,7 +530,7 @@ private fun BrowserContent(
                     Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
                 gridItems(group.second, key = { it.uri.toString() }) { doc ->
-                    FileTile(doc, selectedUris.contains(doc.uri), onSelect, onOpen, onProperties)
+                    FileTile(doc, selectedUris.contains(doc.uri), scale, onSelect, onOpen, onProperties)
                 }
             }
         }
@@ -553,10 +553,10 @@ private fun BrowserContent(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileTile(doc: DocumentFile, selected: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
+private fun FileTile(doc: DocumentFile, selected: Boolean, scale: ItemScale, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(17.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
         Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(fileIcon(doc), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(vertical = 5.dp))
+            Text(fileIcon(doc), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.headlineSmall; ItemScale.LARGE -> MaterialTheme.typography.headlineMedium; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.displaySmall }, modifier = Modifier.padding(vertical = 5.dp))
             Text(doc.name ?: "Unnamed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(if (doc.isDirectory) "Folder" else formatSize(doc.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             TextButton(onClick = { onProperties(doc) }, contentPadding = PaddingValues(0.dp)) { Text("Properties", style = MaterialTheme.typography.labelSmall) }
@@ -569,7 +569,7 @@ private fun FileTile(doc: DocumentFile, selected: Boolean, onSelect: (DocumentFi
 private fun FileRow(doc: DocumentFile, selected: Boolean, scale: ItemScale, details: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = if (scale == ItemScale.SMALL) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(fileIcon(doc), modifier = Modifier.size((scale.iconSize + 8).dp), style = MaterialTheme.typography.titleLarge)
+            Text(fileIcon(doc), modifier = Modifier.size((scale.iconSize + 8).dp), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.titleLarge; ItemScale.LARGE -> MaterialTheme.typography.headlineSmall; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.headlineMedium })
             Column(Modifier.weight(1f)) {
                 Text(doc.name ?: "Unnamed", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (doc.isDirectory) "Folder" else fileType(doc) + "  •  " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
