@@ -12,6 +12,17 @@ import java.util.UUID
 
 data class VaultMigrationReport(val migrated: Int, val remaining: Int)
 
+/** Discards authenticated plaintext without retaining it in memory or on disk. */
+private object DiscardOutputStream : OutputStream() {
+    override fun write(value: Int) = Unit
+
+    override fun write(buffer: ByteArray, offset: Int, length: Int) {
+        if (offset < 0 || length < 0 || length > buffer.size - offset) {
+            throw IndexOutOfBoundsException("Invalid byte range.")
+        }
+    }
+}
+
 /** App-private no-backup encrypted storage with authenticated, resumable legacy migration. */
 class VaultStorage internal constructor(
     context: Context,
@@ -185,7 +196,7 @@ class VaultStorage internal constructor(
             if (!VaultFileCipher.isCurrent(encrypted)) return@runCatching false
         }
         file.inputStream().use { encrypted ->
-            VaultFileCipher.decrypt(encrypted, OutputStream.nullOutputStream(), itemId, keyProvider)
+            VaultFileCipher.decrypt(encrypted, DiscardOutputStream, itemId, keyProvider)
         }
         true
     }.getOrDefault(false)
