@@ -135,7 +135,7 @@ fun AkiFilesApp() {
             } else {
                 scope.launch {
                     var failures = 0
-                    selected.forEach { source ->
+                    entries.filter { it.uri in selectedUris }.forEach { source ->
                         val result = if (pendingMove) DocumentOperations.move(context, source, destination)
                             else DocumentOperations.copy(context, source, destination)
                         if (result.isFailure) failures++
@@ -143,7 +143,7 @@ fun AkiFilesApp() {
                     selectedUris.clear()
                     refreshKey++
                     val action = if (pendingMove) "Move" else "Copy"
-                    android.widget.Toast.makeText(context, if (failures == 0) action + " completed." else failures.toString() + " item(s) could not be " + action.lowercase(Locale.ROOT) + "d.", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(context, if (failures == 0) action + " completed." else action + " finished with " + failures.toString() + " failure(s).", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }
