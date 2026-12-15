@@ -167,8 +167,7 @@ class VaultStorage internal constructor(
     private fun appendJournal(entry: String) {
         val journal = File(root, "migration-v2.journal")
         FileOutputStream(journal, true).use { stream ->
-            stream.write((entry + "
-").toByteArray(Charsets.UTF_8))
+            stream.write((entry + "\n").toByteArray(Charsets.UTF_8))
             stream.fd.sync()
         }
     }
