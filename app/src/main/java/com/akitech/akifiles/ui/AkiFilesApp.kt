@@ -51,6 +51,8 @@ import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.vault.VaultBiometricAuthenticator
 import com.akitech.akifiles.vault.VaultKeyStore
+import com.akitech.akifiles.vault.VaultSession
+import com.akitech.akifiles.vault.VaultStorage
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.DocumentOperations
 import com.akitech.akifiles.storage.FileOpenRouter
@@ -90,15 +92,27 @@ fun AkiFilesApp() {
     var mediaPlayerIsVideo by remember { mutableStateOf(false) }
     var galleryDocuments by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var galleryStartIndex by remember { mutableIntStateOf(0) }
-    var vaultUnlocked by remember { mutableStateOf(false) }
+    val vaultUnlocked = VaultSession.unlocked
     var vaultUnlockCounter by remember { mutableIntStateOf(0) }
     var vaultAuthError by remember { mutableStateOf<String?>(null) }
+    var legacyMigrationAvailable by remember { mutableStateOf(false) }
+    var showLegacyMigrationConfirmation by remember { mutableStateOf(false) }
+    var migrationBusy by remember { mutableStateOf(false) }
+    var migrationMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(vaultUnlockCounter) {
         if (vaultUnlockCounter > 0) {
-            vaultUnlocked = true
+            VaultSession.unlock()
             delay(VaultKeyStore.AUTHENTICATION_WINDOW_SECONDS * 1000L)
-            vaultUnlocked = false
+            VaultSession.lock()
+        }
+    }
+
+    LaunchedEffect(vaultUnlocked) {
+        legacyMigrationAvailable = if (vaultUnlocked) {
+            withContext(Dispatchers.IO) { VaultStorage(context).hasLegacyItems() }
+        } else {
+            false
         }
     }
 
@@ -184,6 +198,40 @@ fun AkiFilesApp() {
     val selectedEntries = entries.filter { it.uri in selectedUris }
     val visibleEntries = entries.filter {
         it.name.orEmpty().contains(searchQuery, ignoreCase = true)
+    }
+
+    if (showLegacyMigrationConfirmation) {
+        AlertDialog(
+            onDismissRequest = { if (!migrationBusy) showLegacyMigrationConfirmation = false },
+            title = { Text("Migrate existing vault items?") },
+            text = {
+                Text("AKI FILES will authenticate each legacy encrypted item, re-encrypt it with the current authentication-bound key, verify the replacement, and preserve the original if migration is interrupted.")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !migrationBusy,
+                    onClick = {
+                        showLegacyMigrationConfirmation = false
+                        migrationBusy = true
+                        scope.launch {
+                            val result = VaultStorage(context).migrateLegacyItems()
+                            result.onSuccess { report ->
+                                legacyMigrationAvailable = VaultStorage(context).hasLegacyItems()
+                                migrationMessage = "Migration complete: ${report.migrated} item(s) migrated; ${report.remaining} remaining."
+                            }.onFailure { error ->
+                                migrationMessage = error.message ?: "Migration failed. Original encrypted items were preserved."
+                            }
+                            migrationBusy = false
+                        }
+                    }
+                ) { Text(if (migrationBusy) "Migrating…" else "Migrate securely") }
+            },
+            dismissButton = {
+                TextButton(enabled = !migrationBusy, onClick = { showLegacyMigrationConfirmation = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showDeleteConfirmation) {
@@ -318,6 +366,20 @@ fun AkiFilesApp() {
                         ) {
                             Text(if (vaultUnlocked) "Unlock again" else "Unlock")
                         }
+                    }
+                    if (vaultUnlocked && legacyMigrationAvailable) {
+                        TextButton(onClick = { showLegacyMigrationConfirmation = true }) {
+                            Text("Migrate existing vault items")
+                        }
+                    }
+                    if (migrationBusy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp))
+                            Text(" Securing existing vault items…", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    migrationMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     vaultAuthError?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
