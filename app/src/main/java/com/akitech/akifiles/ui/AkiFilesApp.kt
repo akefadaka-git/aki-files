@@ -46,6 +46,7 @@ private enum class ItemScale(val label: String, val columns: Int, val iconSize: 
 }
 private enum class SortMode(val label: String) { NAME("Name"), TYPE("Type"), SIZE("Size"), MODIFIED("Modified") }
 private enum class GroupMode(val label: String) { NONE("None"), TYPE("File type"), DATE("Date"), FOLDERS("Folders first") }
+private enum class FilterMode(val label: String) { ALL("All items"), FOLDERS("Folders"), FILES("Files"), IMAGES("Images"), VIDEOS("Videos"), AUDIO("Audio"), DOCUMENTS("Documents"), ARCHIVES("Archives") }
 
 @OptIn(ExperimentalFoundationApi::class)
 @UnstableApi
@@ -68,6 +69,10 @@ fun AkiFilesApp() {
     var itemScale by rememberSaveable { mutableStateOf(ItemScale.MEDIUM.name) }
     var sortMode by rememberSaveable { mutableStateOf(SortMode.NAME.name) }
     var groupMode by rememberSaveable { mutableStateOf(GroupMode.FOLDERS.name) }
+    var filterMode by rememberSaveable { mutableStateOf(FilterMode.ALL.name) }
+    var filterMenu by remember { mutableStateOf(false) }
+    var aboutDialog by remember { mutableStateOf(false) }
+    var splashVisible by rememberSaveable { mutableStateOf(true) }
     var viewMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
@@ -88,6 +93,8 @@ fun AkiFilesApp() {
     var galleryIndex by remember { mutableIntStateOf(0) }
 
     val vaultUnlocked = VaultSession.unlocked
+    LaunchedEffect(Unit) { delay(700); splashVisible = false }
+    if (splashVisible) { SplashPanel(); return }
     var vaultUnlockCounter by remember { mutableIntStateOf(0) }
     var vaultError by remember { mutableStateOf<String?>(null) }
     var legacyAvailable by remember { mutableStateOf(false) }
@@ -139,7 +146,7 @@ fun AkiFilesApp() {
     }
 
     val selected = entries.filter { it.uri in selectedUris }
-    val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) }
+    val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) && matchesFilter(it, FilterMode.valueOf(filterMode)) }
     val sorted = filtered.sortedWith(when (SortMode.valueOf(sortMode)) {
         SortMode.NAME -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
         SortMode.TYPE -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { fileType(it).lowercase(Locale.ROOT) }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
@@ -265,6 +272,18 @@ fun AkiFilesApp() {
         )
     }
 
+    if (aboutDialog) {
+        AlertDialog(onDismissRequest = { aboutDialog = false }, title = { Text("About AKI FILES") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(AppIdentity.NAME, fontWeight = FontWeight.Bold)
+                Text(AppIdentity.TAGLINE)
+                Text("A private-first file workspace with local storage access, encrypted secure storage and built-in file experiences.")
+                Text("Your files remain in storage locations you explicitly select. AI organization features are advisory and require your confirmation for actions.")
+                Text("Version 0.1.0  •  Aki Tech PLC")
+            }
+        }, confirmButton = { TextButton(onClick = { aboutDialog = false }) { Text("Close") } })
+    }
+
     propertiesTarget?.let { item ->
         AlertDialog(
             onDismissRequest = { propertiesTarget = null },
@@ -294,6 +313,7 @@ fun AkiFilesApp() {
                     Text(AppIdentity.NAME, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
                     Text("INTELLIGENT FILE SPACE  •  PRIVATE BY DESIGN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
+                TextButton(onClick = { aboutDialog = true }) { Text("About") }
                 TextButton(onClick = { folderPicker.launch(rootUri) }) { Text(if (rootUri == null) "Connect" else "Storage") }
             }
 
@@ -371,6 +391,12 @@ fun AkiFilesApp() {
                         }
                     }
                     Box {
+                        TextButton(onClick = { filterMenu = true }) { Text("Filter") }
+                        DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+                            FilterMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { filterMode = mode.name; filterMenu = false }) }
+                        }
+                    }
+                    Box {
                         TextButton(onClick = { groupMenu = true }) { Text("Group") }
                         DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
                             GroupMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { groupMode = mode.name; groupMenu = false }) }
@@ -384,6 +410,8 @@ fun AkiFilesApp() {
                             DropdownMenuItem(text = { Text("Text file (.txt)") }, onClick = { createKind = "file"; createMime = "text/plain"; createName = "New file.txt"; createDialog = true; newMenu = false })
                             DropdownMenuItem(text = { Text("Markdown (.md)") }, onClick = { createKind = "file"; createMime = "text/markdown"; createName = "New file.md"; createDialog = true; newMenu = false })
                             DropdownMenuItem(text = { Text("CSV (.csv)") }, onClick = { createKind = "file"; createMime = "text/csv"; createName = "New file.csv"; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("JSON (.json)") }, onClick = { createKind = "file"; createMime = "application/json"; createName = "New file.json"; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("HTML (.html)") }, onClick = { createKind = "file"; createMime = "text/html"; createName = "New file.html"; createDialog = true; newMenu = false })
                         }
                     }
                 }
@@ -589,6 +617,38 @@ private fun fileIcon(doc: DocumentFile): String {
         name.matches(Regex(".*\\.(kt|java|py|js|ts|html|css|json|xml)$")) -> "💻"
         type.startsWith("text/") -> "📄"
         else -> "📦"
+    }
+}
+
+private fun matchesFilter(doc: DocumentFile, filter: FilterMode): Boolean {
+    if (filter == FilterMode.ALL) return true
+    if (filter == FilterMode.FOLDERS) return doc.isDirectory
+    if (doc.isDirectory) return false
+    val mime = doc.type.orEmpty().lowercase(Locale.ROOT)
+    val name = doc.name.orEmpty().lowercase(Locale.ROOT)
+    return when (filter) {
+        FilterMode.ALL -> true
+        FilterMode.FOLDERS -> false
+        FilterMode.FILES -> true
+        FilterMode.IMAGES -> mime.startsWith("image/") || name.matches(Regex(".*\\.(png|jpe?g|gif|webp|heic|bmp)$"))
+        FilterMode.VIDEOS -> mime.startsWith("video/") || name.matches(Regex(".*\\.(mp4|mkv|mov|avi|webm)$"))
+        FilterMode.AUDIO -> mime.startsWith("audio/") || name.matches(Regex(".*\\.(mp3|wav|aac|flac|ogg|m4a)$"))
+        FilterMode.DOCUMENTS -> mime.startsWith("text/") || mime == "application/pdf" || name.matches(Regex(".*\\.(doc|docx|odt|rtf|pdf|txt|md)$"))
+        FilterMode.ARCHIVES -> name.matches(Regex(".*\\.(zip|rar|7z|tar|gz)$"))
+    }
+}
+
+@Composable
+private fun SplashPanel() {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text("◈", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(16.dp))
+            Text(AppIdentity.NAME, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
+            Text("YOUR FILES. YOUR PRIVACY. YOUR INTELLIGENCE.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(24.dp))
+            CircularProgressIndicator()
+        }
     }
 }
 
