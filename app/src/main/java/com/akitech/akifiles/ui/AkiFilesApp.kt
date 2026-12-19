@@ -104,6 +104,7 @@ fun AkiFilesApp() {
     var currentDocument by storageState.currentDocument
     var parents by storageState.parents
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val entries = remember { mutableStateListOf<DocumentFile>() }
@@ -715,77 +716,85 @@ fun AkiFilesApp() {
                     }
                 )
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("FILE EXPLORER  ·  " + (storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "STORAGE"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Text(currentDocument?.name ?: "Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (parents.isNotEmpty()) TextButton(onClick = {
-                        currentDocument = parents.last()
-                        parents = parents.dropLast(1)
-                        searchQuery = ""
-                    }) { Text("Up") }
-                    TextButton(onClick = { refreshKey++ }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) { Text("↻") }
-                }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { currentDocument = parents.firstOrNull(); parents = emptyList(); searchQuery = "" }, enabled = parents.isNotEmpty()) {
-                        Text(storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "Root")
-                    }
-                    parents.forEachIndexed { index, folder ->
-                        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = {
-                            currentDocument = folder
-                            parents = parents.take(index)
-                            searchQuery = ""
-                            selectedUris.clear()
-                        }) { Text(folder.name ?: "Folder") }
-                    }
-                    if (parents.isNotEmpty()) Text("›")
-                    Text(currentDocument?.name ?: "Root", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                }
-                OutlinedTextField(
-                    value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.fillMaxWidth().height(54.dp),
-                    singleLine = true, label = { Text("Search files and folders") }, leadingIcon = { Text("⌕") }
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Box {
-                        TextButton(onClick = { viewMenu = true }) { Text("View") }
-                        DropdownMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false }) {
-                            BrowserView.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { viewMode = mode.name; viewMenu = false }) }
-                            Divider()
-                            Text("ITEM SIZE", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            ItemScale.values().forEach { scale -> DropdownMenuItem(text = { Text(scale.label) }, onClick = { itemScale = scale.name; viewMenu = false }) }
+                // One compact explorer header: title, a single breadcrumb trail, and icon actions.
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text("Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) searchQuery = "" }) {
+                            Text("⌕", style = MaterialTheme.typography.titleLarge)
                         }
-                    }
-                    Box {
-                        TextButton(onClick = { sortMenu = true }) { Text("Sort") }
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            SortMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { sortMode = mode.name; sortMenu = false }) }
+                        Box {
+                            IconButton(onClick = { newMenu = true }) { Text("+", style = MaterialTheme.typography.titleLarge) }
+                            DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
+                                DropdownMenuItem(text = { Text("New folder") }, onClick = { createKind = "folder"; createName = ""; createDialog = true; newMenu = false })
+                                DropdownMenuItem(text = { Text("Text file (.txt)") }, onClick = { createKind = "file"; createMime = "text/plain"; createName = "New file.txt"; createDialog = true; newMenu = false })
+                                DropdownMenuItem(text = { Text("Markdown (.md)") }, onClick = { createKind = "file"; createMime = "text/markdown"; createName = "New file.md"; createDialog = true; newMenu = false })
+                                DropdownMenuItem(text = { Text("CSV (.csv)") }, onClick = { createKind = "file"; createMime = "text/csv"; createName = "New file.csv"; createDialog = true; newMenu = false })
+                                DropdownMenuItem(text = { Text("JSON (.json)") }, onClick = { createKind = "file"; createMime = "application/json"; createName = "New file.json"; createDialog = true; newMenu = false })
+                                DropdownMenuItem(text = { Text("HTML (.html)") }, onClick = { createKind = "file"; createMime = "text/html"; createName = "New file.html"; createDialog = true; newMenu = false })
+                            }
                         }
-                    }
-                    Box {
-                        TextButton(onClick = { filterMenu = true }) { Text("Filter") }
-                        DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
-                            FilterMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { filterMode = mode.name; filterMenu = false }) }
+                        Box {
+                            IconButton(onClick = { viewMenu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
+                            DropdownMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false }) {
+                                Text("VIEW", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                BrowserView.values().forEach { mode ->
+                                    DropdownMenuItem(text = { Text(mode.label + if (viewMode == mode.name) " ✓" else "") }, onClick = { viewMode = mode.name; viewMenu = false })
+                                }
+                                Divider()
+                                DropdownMenuItem(text = { Text("Sort by · " + SortMode.valueOf(sortMode).label) }, onClick = { sortMenu = true; viewMenu = false })
+                                DropdownMenuItem(text = { Text("Filter · " + FilterMode.valueOf(filterMode).label) }, onClick = { filterMenu = true; viewMenu = false })
+                                DropdownMenuItem(text = { Text("Group by · " + GroupMode.valueOf(groupMode).label) }, onClick = { groupMenu = true; viewMenu = false })
+                            }
+                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                                SortMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label + if (sortMode == mode.name) " ✓" else "") }, onClick = { sortMode = mode.name; sortMenu = false }) }
+                            }
+                            DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+                                FilterMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label + if (filterMode == mode.name) " ✓" else "") }, onClick = { filterMode = mode.name; filterMenu = false }) }
+                            }
+                            DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
+                                GroupMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label + if (groupMode == mode.name) " ✓" else "") }, onClick = { groupMode = mode.name; groupMenu = false }) }
+                            }
                         }
+                        IconButton(onClick = { refreshKey++ }) { Text("↻") }
                     }
-                    Box {
-                        TextButton(onClick = { groupMenu = true }) { Text("Group By") }
-                        DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
-                            GroupMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { groupMode = mode.name; groupMenu = false }) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { currentDocument = parents.firstOrNull(); parents = emptyList(); searchQuery = "" },
+                            enabled = parents.isNotEmpty()
+                        ) { Text(storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "Root") }
+                        parents.forEachIndexed { index, folder ->
+                            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = {
+                                currentDocument = folder
+                                parents = parents.take(index)
+                                searchQuery = ""
+                                selectedUris.clear()
+                            }) { Text(folder.name ?: "Folder", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
+                        if (parents.isNotEmpty()) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(currentDocument?.name ?: "Root", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
-                    Spacer(Modifier.weight(1f))
-                    Box {
-                        TextButton(onClick = { newMenu = true }) { Text("+ New") }
-                        DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
-                            DropdownMenuItem(text = { Text("Folder") }, onClick = { createKind = "folder"; createName = ""; createDialog = true; newMenu = false })
-                            DropdownMenuItem(text = { Text("Text file (.txt)") }, onClick = { createKind = "file"; createMime = "text/plain"; createName = "New file.txt"; createDialog = true; newMenu = false })
-                            DropdownMenuItem(text = { Text("Markdown (.md)") }, onClick = { createKind = "file"; createMime = "text/markdown"; createName = "New file.md"; createDialog = true; newMenu = false })
-                            DropdownMenuItem(text = { Text("CSV (.csv)") }, onClick = { createKind = "file"; createMime = "text/csv"; createName = "New file.csv"; createDialog = true; newMenu = false })
-                            DropdownMenuItem(text = { Text("JSON (.json)") }, onClick = { createKind = "file"; createMime = "application/json"; createName = "New file.json"; createDialog = true; newMenu = false })
-                            DropdownMenuItem(text = { Text("HTML (.html)") }, onClick = { createKind = "file"; createMime = "text/html"; createName = "New file.html"; createDialog = true; newMenu = false })
-                        }
+                    if (searchExpanded) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth().height(54.dp),
+                            singleLine = true,
+                            label = { Text("Search files and folders") },
+                            leadingIcon = { Text("⌕") },
+                            trailingIcon = {
+                                TextButton(onClick = { searchQuery = ""; searchExpanded = false }) { Text("Close") }
+                            }
+                        )
                     }
                 }
 
