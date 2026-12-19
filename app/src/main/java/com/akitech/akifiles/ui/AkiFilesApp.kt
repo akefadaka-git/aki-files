@@ -901,7 +901,7 @@ fun AkiFilesApp() {
                                                     runCatching {
                                                         val input = context.contentResolver.openInputStream(document.uri)
                                                             ?: error("Could not read " + (document.name ?: "selected file"))
-                                                        VaultStorage(context).import(input).getOrThrow()
+                                                        input.use { VaultStorage(context).import(it).getOrThrow() }
                                                     }
                                                 }
                                                 if (imported.isSuccess) {
@@ -942,8 +942,7 @@ fun AkiFilesApp() {
                                         else -> openDocument(context, document)
                                     }
                                 }
-                            },
-                            onProperties = { propertiesTarget = it }
+                            }
                         )
                     }
                 }
