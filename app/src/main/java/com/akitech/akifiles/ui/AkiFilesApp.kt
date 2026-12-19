@@ -1007,13 +1007,19 @@ private fun GlobalDiscoveryPanel(
     var category by rememberSaveable { mutableStateOf("ALL") }
     var mode by rememberSaveable { mutableStateOf("ALL") }
     var categoryMenu by remember { mutableStateOf(false) }
-    val recentCutoff = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
+    val now = System.currentTimeMillis()
+    val recentCutoff = now - 30L * 24L * 60L * 60L * 1000L
+    val oldCutoff = now - 365L * 24L * 60L * 60L * 1000L
+    val duplicateKeys = files.groupBy { it.document.name.orEmpty().lowercase(Locale.ROOT) + "|" + it.sizeBytes }
+        .filterValues { it.size > 1 }.keys
     val filtered = files.asSequence()
         .filter { it.document.name.orEmpty().contains(query, ignoreCase = true) }
         .filter { category == "ALL" || it.category.name == category }
         .filter { when (mode) {
             "RECENT" -> it.modifiedAt >= recentCutoff
             "LARGE" -> it.sizeBytes >= 100L * 1024L * 1024L
+            "DUPLICATES" -> (it.document.name.orEmpty().lowercase(Locale.ROOT) + "|" + it.sizeBytes) in duplicateKeys
+            "OLD" -> it.modifiedAt > 0L && it.modifiedAt < oldCutoff
             else -> true
         } }
         .let { sequence -> if (mode == "LARGE") sequence.sortedByDescending { it.sizeBytes } else sequence.sortedByDescending { it.modifiedAt } }
@@ -1031,7 +1037,7 @@ private fun GlobalDiscoveryPanel(
         Text("Search spans every indexed location that AKI FILES can currently access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search all storage locations") })
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf("ALL" to "All", "RECENT" to "Recent", "LARGE" to "Large (100 MB+)").forEach { (key, label) ->
+            listOf("ALL" to "All", "RECENT" to "Recent", "LARGE" to "Large", "DUPLICATES" to "Potential duplicates", "OLD" to "Older than 1 year").forEach { (key, label) ->
                 FilterChip(selected = mode == key, onClick = { mode = key }, label = { Text(label) })
             }
         }
@@ -1047,6 +1053,10 @@ private fun GlobalDiscoveryPanel(
             }
             Spacer(Modifier.weight(1f))
             Text(filtered.size.toString() + " result(s)", style = MaterialTheme.typography.labelSmall)
+        }
+        if (mode == "DUPLICATES") {
+            Text("Potential duplicates are matched by filename and size only. Review the files before taking action; no automatic deletion is performed.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (selected.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1199,6 +1209,20 @@ private fun StorageStatisticsPanel(
                 StatMetric("Files", statistics.scannedFiles.toString(), Modifier.weight(1f))
                 StatMetric("Folders", statistics.scannedFolders.toString(), Modifier.weight(1f))
                 StatMetric("Scanned size", formatSize(statistics.scannedBytes), Modifier.weight(1f))
+            }
+            val documentCategories = setOf(StorageCategory.PDF, StorageCategory.WORD, StorageCategory.SPREADSHEET, StorageCategory.PRESENTATION, StorageCategory.TEXT, StorageCategory.OTHER_DOCUMENTS)
+            val documentFiles = statistics.categories.filter { it.category in documentCategories }
+            val documentCount = documentFiles.sumOf { it.fileCount }
+            val documentBytes = documentFiles.sumOf { it.bytes }
+            Card(shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("DOCUMENTS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(documentCount.toString() + " files", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                        Text(formatSize(documentBytes) + " · " + String.format(Locale.ROOT, "%.1f%%", if (statistics.scannedBytes > 0L) documentBytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             }
             Text("FILE TYPE BREAKDOWN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
