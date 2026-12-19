@@ -867,6 +867,59 @@ fun AkiFilesApp() {
                         BrowserContent(
                             groups, BrowserView.valueOf(viewMode), ItemScale.valueOf(itemScale), selectedUris,
                             onSelect = { if (it.uri in selectedUris) selectedUris.remove(it.uri) else selectedUris.add(it.uri) },
+                            onContextAction = { document, action ->
+                                when (action) {
+                                    "Select" -> { if (document.uri in selectedUris) selectedUris.remove(document.uri) else selectedUris.add(document.uri) }
+                                    "Copy", "Move" -> {
+                                        selectedUris.clear()
+                                        selectedUris.add(document.uri)
+                                        pendingMove = action == "Move"
+                                        destinationBrowserVisible = true
+                                    }
+                                    "Share" -> runCatching {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = document.type ?: "*/*"
+                                            putExtra(Intent.EXTRA_STREAM, document.uri)
+                                            clipData = android.content.ClipData.newUri(context.contentResolver, document.name, document.uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Share file"))
+                                    }.onFailure {
+                                        android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                    "Rename" -> { renameTarget = document; renameValue = document.name.orEmpty() }
+                                    "Delete" -> { selectedUris.clear(); selectedUris.add(document.uri); deleteDialog = true }
+                                    "Details" -> propertiesTarget = document
+                                    "Add to Vault" -> {
+                                        if (!vaultUnlocked) {
+                                            vaultError = "Unlock Secure Folder before moving files into it."
+                                        } else if (document.isDirectory) {
+                                            vaultError = "Add folders to Vault is not supported yet."
+                                        } else {
+                                            scope.launch {
+                                                val imported = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        val input = context.contentResolver.openInputStream(document.uri)
+                                                            ?: error("Could not read " + (document.name ?: "selected file"))
+                                                        VaultStorage(context).import(input).getOrThrow()
+                                                    }
+                                                }
+                                                if (imported.isSuccess) {
+                                                    val deletion = DocumentOperations.delete(document)
+                                                    if (deletion.isSuccess) {
+                                                        android.widget.Toast.makeText(context, "Item moved into Secure Folder.", android.widget.Toast.LENGTH_LONG).show()
+                                                    } else {
+                                                        vaultError = "The item was imported, but the original could not be deleted. Both copies were retained."
+                                                    }
+                                                } else {
+                                                    vaultError = imported.exceptionOrNull()?.message ?: "Vault import failed."
+                                                }
+                                                refreshKey++
+                                            }
+                                        }
+                                    }
+                                }
+                            },
                             onOpen = { document ->
                                 if (selectedUris.isNotEmpty()) {
                                     if (document.uri in selectedUris) selectedUris.remove(document.uri) else selectedUris.add(document.uri)
@@ -949,14 +1002,52 @@ fun AkiFilesApp() {
 }
 
 @Composable
-private fun BrowserContent(groups: List<Pair<String, List<DocumentFile>>>, view: BrowserView, scale: ItemScale, selectedUris: List<Uri>, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
+private fun FileContextMenu(
+    document: DocumentFile,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onOpen: (DocumentFile) -> Unit,
+    onAction: (DocumentFile, String) -> Unit
+) {
+    Box {
+        TextButton(onClick = { onExpandedChange(true) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+            Text("⋮", style = MaterialTheme.typography.titleLarge)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
+            fun perform(action: String) {
+                onExpandedChange(false)
+                onAction(document, action)
+            }
+            DropdownMenuItem(text = { Text("Open") }, onClick = {
+                onExpandedChange(false)
+                onOpen(document)
+            })
+            DropdownMenuItem(text = { Text("Select") }, onClick = { perform("Select") })
+            Divider()
+            DropdownMenuItem(text = { Text("Copy to…") }, onClick = { perform("Copy") })
+            DropdownMenuItem(text = { Text("Move to…") }, onClick = { perform("Move") })
+            DropdownMenuItem(text = { Text("Share") }, enabled = !document.isDirectory, onClick = { perform("Share") })
+            Divider()
+            DropdownMenuItem(text = { Text("Rename") }, onClick = { perform("Rename") })
+            DropdownMenuItem(text = { Text("Delete") }, onClick = { perform("Delete") })
+            DropdownMenuItem(text = { Text("Details") }, onClick = { perform("Details") })
+            DropdownMenuItem(text = { Text("Add to Vault") }, enabled = !document.isDirectory, onClick = { perform("Add to Vault") })
+            Divider()
+            DropdownMenuItem(text = { Text("Compress — coming soon") }, enabled = false, onClick = {})
+            DropdownMenuItem(text = { Text("Extract — coming soon") }, enabled = false, onClick = {})
+        }
+    }
+}
+
+@Composable
+private fun BrowserContent(groups: List<Pair<String, List<DocumentFile>>>, view: BrowserView, scale: ItemScale, selectedUris: List<Uri>, onSelect: (DocumentFile) -> Unit, onContextAction: (DocumentFile, String) -> Unit, onOpen: (DocumentFile) -> Unit) {
     if (view == BrowserView.TILES) {
         val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         Box(Modifier.fillMaxSize()) {
             LazyVerticalGrid(state = state, columns = GridCells.Fixed(scale.columns), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 groups.forEach { group ->
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
-                    gridItems(group.second, key = { it.uri.toString() }) { doc -> FileTile(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, onSelect, onOpen, onProperties) }
+                    gridItems(group.second, key = { it.uri.toString() }) { doc -> FileTile(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, onSelect, onOpen, onContextAction) }
                 }
             }
             ScrollThumb(state.firstVisibleItemIndex, state.layoutInfo.totalItemsCount, state.layoutInfo.visibleItemsInfo.size)
@@ -969,9 +1060,9 @@ private fun BrowserContent(groups: List<Pair<String, List<DocumentFile>>>, view:
                     item { Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
                     items(group.second, key = { it.uri.toString() }) { doc ->
                         when (view) {
-                            BrowserView.LIST -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, false, onSelect, onOpen, onProperties)
-                            BrowserView.DETAILS -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, true, onSelect, onOpen, onProperties)
-                            BrowserView.CONTENT -> FileContentCard(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), onSelect, onOpen, onProperties)
+                            BrowserView.LIST -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, false, onSelect, onOpen, onContextAction)
+                            BrowserView.DETAILS -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, true, onSelect, onOpen, onContextAction)
+                            BrowserView.CONTENT -> FileContentCard(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), onSelect, onOpen, onContextAction)
                             BrowserView.TILES -> Unit
                         }
                     }
@@ -1014,8 +1105,9 @@ private fun ScrollThumb(first: Int, total: Int, visible: Int) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileTile(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, scale: ItemScale, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
-    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(17.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+private fun FileTile(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, scale: ItemScale, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onContextAction: (DocumentFile, String) -> Unit) {
+    var contextMenuExpanded by remember { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(17.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
         Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (selectionMode) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -1025,15 +1117,16 @@ private fun FileTile(doc: DocumentFile, selected: Boolean, selectionMode: Boolea
             Text(fileIcon(doc), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.headlineSmall; ItemScale.LARGE -> MaterialTheme.typography.headlineMedium; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.displaySmall }, modifier = Modifier.padding(vertical = 5.dp))
             Text(doc.name ?: "Unnamed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(if (doc.isDirectory) "Folder" else formatSize(doc.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            TextButton(onClick = { onProperties(doc) }, contentPadding = PaddingValues(0.dp)) { Text("Properties", style = MaterialTheme.typography.labelSmall) }
+            FileContextMenu(doc, expanded = contextMenuExpanded, onExpandedChange = { contextMenuExpanded = it }, onOpen = onOpen, onAction = onContextAction)
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileRow(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, scale: ItemScale, details: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
-    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
+private fun FileRow(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, scale: ItemScale, details: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onContextAction: (DocumentFile, String) -> Unit) {
+    var contextMenuExpanded by remember { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = if (scale == ItemScale.SMALL) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(fileIcon(doc), modifier = Modifier.size((scale.iconSize + 8).dp), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.titleLarge; ItemScale.LARGE -> MaterialTheme.typography.headlineSmall; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.headlineMedium })
             Column(Modifier.weight(1f)) {
@@ -1042,15 +1135,16 @@ private fun FileRow(doc: DocumentFile, selected: Boolean, selectionMode: Boolean
                 if (details) Text("Modified: " + if (doc.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(doc.lastModified())) else "Unknown", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (selectionMode) Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
-            TextButton(onClick = { onProperties(doc) }) { Text("⋮") }
+            FileContextMenu(doc, expanded = contextMenuExpanded, onExpandedChange = { contextMenuExpanded = it }, onOpen = onOpen, onAction = onContextAction)
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileContentCard(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
-    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(18.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+private fun FileContentCard(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onContextAction: (DocumentFile, String) -> Unit) {
+    var contextMenuExpanded by remember { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(18.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(fileIcon(doc), style = MaterialTheme.typography.displaySmall)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1059,7 +1153,7 @@ private fun FileContentCard(doc: DocumentFile, selected: Boolean, selectionMode:
                 Text("Tap to open  •  Long press to select", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             if (selectionMode) Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
-            TextButton(onClick = { onProperties(doc) }) { Text("Info") }
+            FileContextMenu(doc, expanded = contextMenuExpanded, onExpandedChange = { contextMenuExpanded = it }, onOpen = onOpen, onAction = onContextAction)
         }
     }
 }
