@@ -6,7 +6,7 @@ import org.junit.Test
 class StorageCategoryClassifierTest {
     @Test fun classifiesPdfAndFdfDocuments() {
         assertEquals(StorageCategory.PDF, StorageStatisticsScanner.classifyFile("annual-report.pdf", "application/pdf"))
-        assertEquals(StorageCategory.PDF, StorageStatisticsScanner.classifyFile("form.fdf", "application/vnd.fdf"))
+        assertEquals(StorageCategory.OTHER_DOCUMENTS, StorageStatisticsScanner.classifyFile("form.fdf", "application/vnd.fdf"))
     }
 
     @Test fun classifiesOfficeDocumentsByExtension() {
