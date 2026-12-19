@@ -35,6 +35,7 @@ import com.akitech.akifiles.vault.VaultKeyStore
 import com.akitech.akifiles.vault.VaultSession
 import com.akitech.akifiles.vault.VaultStorage
 import com.akitech.akifiles.vault.VaultItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -48,6 +49,16 @@ private enum class ItemScale(val label: String, val columns: Int, val iconSize: 
 private enum class SortMode(val label: String) { NAME("Name"), TYPE("Type"), SIZE("Size"), MODIFIED("Modified") }
 private enum class GroupMode(val label: String) { NONE("None"), TYPE("File type"), DATE("Date"), FOLDERS("Folders first") }
 private enum class FilterMode(val label: String) { ALL("All items"), FOLDERS("Folders"), FILES("Files"), IMAGES("Images"), VIDEOS("Videos"), AUDIO("Audio"), DOCUMENTS("Documents"), ARCHIVES("Archives") }
+
+
+private suspend fun <T> captureFailure(block: suspend () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @UnstableApi
@@ -256,7 +267,7 @@ fun AkiFilesApp() {
                     migrationBusy = true
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
-                            runCatching {
+                            captureFailure {
                                 val storage = VaultStorage(context)
                                 val report = storage.migrateLegacyItems().getOrThrow()
                                 report to storage.hasLegacyItems()
@@ -420,7 +431,7 @@ fun AkiFilesApp() {
                     vaultDeleteTarget = null
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
-                            runCatching {
+                            captureFailure {
                                 val storage = VaultStorage(context)
                                 storage.delete(itemId).getOrThrow()
                                 storage.listItems()
