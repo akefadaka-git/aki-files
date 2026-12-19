@@ -115,7 +115,11 @@ fun AkiFilesApp() {
     var filterMode by rememberSaveable { mutableStateOf(FilterMode.ALL.name) }
     var filterMenu by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
-    var splashVisible by rememberSaveable { mutableStateOf(true) }
+    var welcomeCompleted by rememberSaveable {
+        mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+            .getBoolean("welcome_completed", false))
+    }
+    var activeDestinationName by rememberSaveable { mutableStateOf(AppDestination.DASHBOARD.name) }
     var viewMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
@@ -137,7 +141,6 @@ fun AkiFilesApp() {
     var galleryIndex by remember { mutableIntStateOf(0) }
 
     val vaultUnlocked = VaultSession.unlocked
-    LaunchedEffect(Unit) { delay(700); splashVisible = false }
     var vaultUnlockCounter by remember { mutableIntStateOf(0) }
     var vaultError by remember { mutableStateOf<String?>(null) }
     var legacyAvailable by remember { mutableStateOf(false) }
@@ -149,17 +152,19 @@ fun AkiFilesApp() {
     var vaultDeleteTarget by remember { mutableStateOf<String?>(null) }
     var vaultExportTarget by remember { mutableStateOf<String?>(null) }
 
+    val activeDestination = AppDestination.valueOf(activeDestinationName)
+    val inStorage = activeDestination == AppDestination.STORAGE
     val backAction = resolveBackNavigationAction(
         overlayOpen = deleteDialog || createDialog || renameTarget != null || propertiesTarget != null ||
             aboutDialog || migrationDialog || showVaultBrowser || vaultDeleteTarget != null ||
             textViewer != null || pdfViewer != null || mediaViewer != null || gallery.isNotEmpty(),
-        selectionActive = selectedUris.isNotEmpty(),
-        globalDiscoveryVisible = globalDiscoveryVisible,
-        statisticsVisible = statsVisible,
-        hasParentFolder = parents.isNotEmpty(),
-        storageRootOpen = rootUri != null
+        selectionActive = inStorage && selectedUris.isNotEmpty(),
+        globalDiscoveryVisible = inStorage && globalDiscoveryVisible,
+        statisticsVisible = inStorage && statsVisible,
+        hasParentFolder = inStorage && parents.isNotEmpty(),
+        storageRootOpen = inStorage && rootUri != null
     )
-    BackHandler(enabled = !splashVisible && backAction != BackNavigationAction.EXIT_APP) {
+    BackHandler(enabled = welcomeCompleted && (backAction != BackNavigationAction.EXIT_APP || activeDestination != AppDestination.DASHBOARD)) {
         when (backAction) {
             BackNavigationAction.DISMISS_OVERLAY -> when {
                 gallery.isNotEmpty() -> gallery = emptyList()
@@ -194,7 +199,11 @@ fun AkiFilesApp() {
                 searchQuery = ""
                 selectedUris.clear()
             }
-            BackNavigationAction.EXIT_APP -> Unit
+            BackNavigationAction.EXIT_APP -> {
+                if (activeDestination != AppDestination.DASHBOARD) {
+                    activeDestinationName = AppDestination.DASHBOARD.name
+                }
+            }
         }
     }
 
@@ -346,7 +355,16 @@ fun AkiFilesApp() {
         }
     }
 
-    if (splashVisible) { SplashPanel(); return }
+    if (!welcomeCompleted) {
+        AppWelcomeScreen(
+            onContinue = {
+                context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean("welcome_completed", true).apply()
+                welcomeCompleted = true
+            }
+        )
+        return
+    }
 
     val selected = entries.filter { it.uri in selectedUris }
     val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) && matchesFilter(it, FilterMode.valueOf(filterMode)) }
@@ -559,140 +577,23 @@ fun AkiFilesApp() {
             onDismissRequest = { propertiesTarget = null },
             title = { Text("Properties") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PropertyLine("Name", item.name ?: "Unknown")
-                    PropertyLine("Kind", if (item.isDirectory) "Folder" else fileType(item))
-                    PropertyLine("MIME", item.type ?: "Not provided")
-                    PropertyLine("Size", if (item.isDirectory) "Provider-dependent" else formatSize(item.length()))
-                    PropertyLine("Modified", if (item.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.lastModified())) else "Not provided")
-                    PropertyLine("Location", item.uri.toString())
-                    PropertyLine("Readable / writable", item.canRead().toString() + " / " + item.canWrite().toString())
-                }
-            },
-            confirmButton = { TextButton(onClick = { propertiesTarget = null }) { Text("Close") } }
-        )
-    }
-
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(
-                        AppIdentity.NAME,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        "INTELLIGENT FILE SPACE  •  PRIVATE BY DESIGN",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = { aboutDialog = true }) { Text("About", maxLines = 1) }
-                    TextButton(onClick = {
-                        rootUri = null
-                        statsVisible = false
-                        globalDiscoveryVisible = false
-                        storageLocations = StorageLocationRegistry.discover(context)
-                    }) { Text("Storage Home", maxLines = 1) }
-                    TextButton(onClick = {
-                        val primary = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }
-                        if (primary?.rootUri != null) {
-                            rootUri = primary.rootUri
-                            statsLocationName = primary.name
-                            statsVisible = true
-                        }
-                    }) { Text("Statistics", maxLines = 1) }
-                    Box {
-                        TextButton(onClick = { storageMenu = true }) { Text("Locations", maxLines = 1) }
-                        DropdownMenu(expanded = storageMenu, onDismissRequest = { storageMenu = false }) {
-                            storageLocations.forEach { location ->
-                                DropdownMenuItem(
-                                    text = { Text(location.name + if (location.needsUserGrant) " · Access required" else "") },
-                                    onClick = {
-                                        storageMenu = false
-                                        if (location.needsUserGrant || location.rootUri == null) {
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
-                                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
-                                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
-                                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
-                                                }
-                                            } else {
-                                                errorMessage = "Select the root of " + location.name + " in Android's storage picker to grant access."
-                                                folderPicker.launch(null)
-                                            }
-                                        } else {
-                                            rootUri = location.rootUri
-                                            statsVisible = false
-                                            searchQuery = ""
-                                            selectedUris.clear()
-                                            parents = emptyList()
-                                        }
-                                    }
-                                )
-                            }
-                            Divider()
-                            DropdownMenuItem(
-                                text = { Text("＋ Add folder / provider location") },
-                                onClick = { storageMenu = false; folderPicker.launch(null) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(if (rootUri == null) "Your digital space, reimagined." else "Your files. In focus.", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("Organize, discover and protect your digital world.", style = MaterialTheme.typography.bodySmall)
-                        Text("✦ AI-READY  •  LOCAL-FIRST PRIVACY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    }
-                    Text("◈", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("SECURE FOLDER", fontWeight = FontWeight.Bold)
-                            Text(if (vaultUnlocked) "Authenticated session active" else "Encrypted storage protected by device authentication", style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (vaultUnlocked) {
-                            Button(onClick = { showVaultBrowser = true }) { Text("Open Secure Folder") }
-                        } else {
-                            Button(onClick = {
-                                val host = context as? FragmentActivity
-                                if (host == null) vaultError = "Secure authentication is unavailable."
-                                else {
-                                    vaultError = null
-                                    VaultBiometricAuthenticator(host).authenticate { result ->
-                                        result.onSuccess { vaultUnlockCounter++ }.onFailure { vaultError = it.message ?: "Authentication was not completed." }
-                                    }
-                                }
-                            }) { Text("Unlock") }
-                        }
-                    }
-                    if (vaultUnlocked && legacyAvailable) TextButton(onClick = { migrationDialog = true }) { Text("Migrate existing vault items") }
-                    if (migrationBusy) Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp)); Text("  Securing existing items…") }
-                    migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    vaultError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                }
-            }
-
+                Co    AppShell(
+        destination = activeDestination,
+        onDestinationSelected = { destination ->
+            activeDestinationName = destination.name
+            selectedUris.clear()
+            globalDiscoveryVisible = false
+            statsVisible = false
+        }
+    ) { padding ->
+        when (activeDestination) {
+            AppDestination.DASHBOARD -> AppDashboardPage(
+                onNavigate = { destination -> activeDestinationName = destination.name }
+            )
+            AppDestination.STORAGE -> Column(
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
             if (globalDiscoveryVisible) {
                 GlobalDiscoveryPanel(
                     files = globalFiles,
@@ -948,6 +849,70 @@ fun AkiFilesApp() {
                                         BuiltInViewer.VIDEO -> { mediaViewer = document; mediaIsVideo = true }
                                         BuiltInViewer.IMAGE -> {
                                             val images = entries.filter { !it.isDirectory && FileOpenRouter.resolve(it.type, it.name).viewer == BuiltInViewer.IMAGE }
+                                            gallery = images
+                                            galleryIndex = images.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
+                                        }
+                                        else -> openDocument(context, document)
+                                    }
+                                }
+                            },
+                            onProperties = { propertiesTarget = it }
+                        )
+                    }
+                }
+            }
+
+            }
+            AppDestination.VAULT -> Column(
+                Modifier.fillMaxSize().padding(padding).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("Secure Folder", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Your encrypted private storage. Vault access is protected by device authentication.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (vaultUnlocked) {
+                    Button(onClick = { showVaultBrowser = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open Secure Folder")
+                    }
+                    if (legacyAvailable) OutlinedButton(onClick = { migrationDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Migrate existing vault items")
+                    }
+                    Text("${vaultItems.size} encrypted item(s)", style = MaterialTheme.typography.labelLarge)
+                } else {
+                    Button(onClick = {
+                        val host = context as? FragmentActivity
+                        if (host == null) vaultError = "Secure authentication is unavailable."
+                        else {
+                            vaultError = null
+                            VaultBiometricAuthenticator(host).authenticate { result ->
+                                result.onSuccess { vaultUnlockCounter++ }
+                                    .onFailure { vaultError = it.message ?: "Authentication was not completed." }
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Unlock Secure Folder") }
+                }
+                vaultError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (migrationBusy) CircularProgressIndicator()
+            }
+            AppDestination.ANALYSIS -> AppModulePlaceholder(
+                destination = activeDestination,
+                message = "Storage insights, large files, duplicates and activity analysis will live here."
+            )
+            AppDestination.FILE_SHARE -> AppModulePlaceholder(
+                destination = activeDestination,
+                message = "File sharing, transfer history and incoming or outgoing transfers will live here."
+            )
+            AppDestination.SETTINGS -> AppModulePlaceholder(
+                destination = activeDestination,
+                message = "Appearance, permissions, storage preferences and application configuration will live here."
+            )
+            AppDestination.HELP -> AppModulePlaceholder(
+                destination = activeDestination,
+                message = "Guides, troubleshooting and application information will live here."
+            )
+        }
+    }               val images = entries.filter { !it.isDirectory && FileOpenRouter.resolve(it.type, it.name).viewer == BuiltInViewer.IMAGE }
                                             gallery = images
                                             galleryIndex = images.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
                                         }
