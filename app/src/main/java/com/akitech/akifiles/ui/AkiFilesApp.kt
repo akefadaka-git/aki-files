@@ -747,6 +747,11 @@ fun AkiFilesApp() {
                                     DropdownMenuItem(text = { Text(mode.label + if (viewMode == mode.name) " ✓" else "") }, onClick = { viewMode = mode.name; viewMenu = false })
                                 }
                                 Divider()
+                                Text("ITEM SIZE", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                ItemScale.values().forEach { scale ->
+                                    DropdownMenuItem(text = { Text(scale.label + if (itemScale == scale.name) " ✓" else "") }, onClick = { itemScale = scale.name; viewMenu = false })
+                                }
+                                Divider()
                                 DropdownMenuItem(text = { Text("Sort by · " + SortMode.valueOf(sortMode).label) }, onClick = { sortMenu = true; viewMenu = false })
                                 DropdownMenuItem(text = { Text("Filter · " + FilterMode.valueOf(filterMode).label) }, onClick = { filterMenu = true; viewMenu = false })
                                 DropdownMenuItem(text = { Text("Group by · " + GroupMode.valueOf(groupMode).label) }, onClick = { groupMenu = true; viewMenu = false })
