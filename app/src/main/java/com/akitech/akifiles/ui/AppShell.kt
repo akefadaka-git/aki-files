@@ -146,13 +146,13 @@ internal fun AppWelcomeScreen(onContinue: () -> Unit) {
             }
             Spacer(Modifier.height(22.dp))
             Text(AppIdentity.NAME, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
-            Text("Your files. Your space.", style = MaterialTheme.typography.headlineSmall,
+            Text("Everything you need to manage your files.", style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(12.dp))
-            Text("A calm, organized place to browse, manage and protect the files you choose.",
+            Text("Browse folders, find documents and media, organize your storage, and protect private items in your Secure Folder. Choose what to open, move, or share — you stay in control.",
                 style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(28.dp))
-            Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Continue to Dashboard") }
+            Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Open AKI FILES") }
             Spacer(Modifier.height(14.dp))
             Text("LOCAL-FIRST  ·  PRIVATE BY DESIGN", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -192,11 +192,3 @@ internal fun AppDashboardPage(onNavigate: (AppDestination) -> Unit) {
     }
 }
 
-@Composable
-internal fun AppModulePlaceholder(destination: AppDestination, message: String) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(destination.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
-        Text(destination.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}

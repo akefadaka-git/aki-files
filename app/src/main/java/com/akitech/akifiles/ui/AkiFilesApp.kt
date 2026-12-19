@@ -115,6 +115,13 @@ fun AkiFilesApp() {
     var filterMode by rememberSaveable { mutableStateOf(FilterMode.ALL.name) }
     var filterMenu by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
+    val shareFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            val mime = context.contentResolver.getType(uri) ?: "*/*"
+            val send = Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = android.content.ClipData.newUri(context.contentResolver, "Shared file", uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            context.startActivity(Intent.createChooser(send, "Share with"))
+        }.onFailure { android.widget.Toast.makeText(context, "Unable to share the selected file.", android.widget.Toast.LENGTH_LONG).show() }
+    }
     var welcomeCompleted by rememberSaveable {
         mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
             .getBoolean("welcome_completed", false))
@@ -605,8 +612,8 @@ fun AkiFilesApp() {
                 AppDashboardPage(onNavigate = { destination -> activeDestinationName = destination.name })
             }
             AppDestination.STORAGE -> Column(
-                Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
             if (globalDiscoveryVisible) {
                 GlobalDiscoveryPanel(
@@ -698,14 +705,14 @@ fun AkiFilesApp() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("FILE EXPLORER  ·  " + (storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "STORAGE"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Text(currentDocument?.name ?: "Storage", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(currentDocument?.name ?: "Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (parents.isNotEmpty()) TextButton(onClick = {
                         currentDocument = parents.last()
                         parents = parents.dropLast(1)
                         searchQuery = ""
                     }) { Text("Up") }
-                    TextButton(onClick = { refreshKey++ }) { Text("↻ Refresh") }
+                    TextButton(onClick = { refreshKey++ }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) { Text("↻") }
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { currentDocument = parents.firstOrNull(); parents = emptyList(); searchQuery = "" }, enabled = parents.isNotEmpty()) {
@@ -724,7 +731,7 @@ fun AkiFilesApp() {
                     Text(currentDocument?.name ?: "Root", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedTextField(
-                    value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.fillMaxWidth(),
+                    value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.fillMaxWidth().height(54.dp),
                     singleLine = true, label = { Text("Search files and folders") }, leadingIcon = { Text("⌕") }
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -909,18 +916,16 @@ fun AkiFilesApp() {
                 migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (migrationBusy) CircularProgressIndicator()
             }
-            AppDestination.ANALYSIS -> Box(Modifier.fillMaxSize().padding(padding)) {
-                AppModulePlaceholder(activeDestination, "Storage insights, large files, duplicates and activity analysis will live here.")
-            }
-            AppDestination.FILE_SHARE -> Box(Modifier.fillMaxSize().padding(padding)) {
-                AppModulePlaceholder(activeDestination, "File sharing, transfer history and incoming or outgoing transfers will live here.")
-            }
-            AppDestination.SETTINGS -> Box(Modifier.fillMaxSize().padding(padding)) {
-                AppModulePlaceholder(activeDestination, "Appearance, permissions, storage preferences and application configuration will live here.")
-            }
-            AppDestination.HELP -> Box(Modifier.fillMaxSize().padding(padding)) {
-                AppModulePlaceholder(activeDestination, "Guides, troubleshooting and application information will live here.")
-            }
+            AppDestination.ANALYSIS -> StorageAnalysisPage(entries.toList(), { refreshKey++ }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
+            AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
+            AppDestination.SETTINGS -> SettingsPage(viewMode, itemScale, sortMode, groupMode, filterMode, allFilesAccessGranted,
+                { viewMode = it }, { itemScale = it }, { sortMode = it }, { groupMode = it }, { filterMode = it },
+                { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply { data = Uri.parse("package:" + context.packageName) }
+                    allFilesAccessSettings.launch(intent)
+                } }, { aboutDialog = true }, padding)
+            AppDestination.HELP -> HelpPage({ activeDestinationName = AppDestination.STORAGE.name }, { activeDestinationName = AppDestination.VAULT.name },
+                { activeDestinationName = AppDestination.SETTINGS.name }, { activeDestinationName = AppDestination.FILE_SHARE.name }, padding)
         }
     }
 
@@ -931,43 +936,46 @@ fun AkiFilesApp() {
 }
 
 @Composable
-private fun BrowserContent(
-    groups: List<Pair<String, List<DocumentFile>>>,
-    view: BrowserView,
-    scale: ItemScale,
-    selectedUris: List<Uri>,
-    onSelect: (DocumentFile) -> Unit,
-    onOpen: (DocumentFile) -> Unit,
-    onProperties: (DocumentFile) -> Unit
-) {
+private fun BrowserContent(groups: List<Pair<String, List<DocumentFile>>>, view: BrowserView, scale: ItemScale, selectedUris: List<Uri>, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
     if (view == BrowserView.TILES) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(scale.columns), modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            groups.forEach { group ->
-                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                    Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                }
-                gridItems(group.second, key = { it.uri.toString() }) { doc ->
-                    FileTile(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, onSelect, onOpen, onProperties)
+        val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+        Box(Modifier.fillMaxSize()) {
+            LazyVerticalGrid(state = state, columns = GridCells.Fixed(scale.columns), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                groups.forEach { group ->
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+                    gridItems(group.second, key = { it.uri.toString() }) { doc -> FileTile(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, onSelect, onOpen, onProperties) }
                 }
             }
+            ScrollThumb(state.firstVisibleItemIndex, state.layoutInfo.totalItemsCount, state.layoutInfo.visibleItemsInfo.size)
         }
     } else {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            groups.forEach { group ->
-                item { Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
-                items(group.second, key = { it.uri.toString() }) { doc ->
-                    when (view) {
-                        BrowserView.LIST -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, false, onSelect, onOpen, onProperties)
-                        BrowserView.DETAILS -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, true, onSelect, onOpen, onProperties)
-                        BrowserView.CONTENT -> FileContentCard(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), onSelect, onOpen, onProperties)
-                        BrowserView.TILES -> Unit
+        val state = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                groups.forEach { group ->
+                    item { Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+                    items(group.second, key = { it.uri.toString() }) { doc ->
+                        when (view) {
+                            BrowserView.LIST -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, false, onSelect, onOpen, onProperties)
+                            BrowserView.DETAILS -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, true, onSelect, onOpen, onProperties)
+                            BrowserView.CONTENT -> FileContentCard(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), onSelect, onOpen, onProperties)
+                            BrowserView.TILES -> Unit
+                        }
                     }
                 }
             }
+            ScrollThumb(state.firstVisibleItemIndex, state.layoutInfo.totalItemsCount, state.layoutInfo.visibleItemsInfo.size)
         }
+    }
+}
+@Composable
+private fun ScrollThumb(first: Int, total: Int, visible: Int) {
+    if (total > visible && visible > 0) androidx.compose.foundation.Canvas(Modifier.fillMaxHeight().width(5.dp).padding(vertical = 4.dp)) {
+        val thumb = (size.height * visible / total).coerceAtLeast(24.dp.toPx()).coerceAtMost(size.height)
+        val maxScroll = (total - visible).coerceAtLeast(1)
+        val top = (size.height - thumb) * first.coerceIn(0, maxScroll) / maxScroll
+        drawRoundRect(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+        drawRoundRect(MaterialTheme.colorScheme.primary.copy(alpha = 0.82f), topLeft = androidx.compose.ui.geometry.Offset(0f, top), size = androidx.compose.ui.geometry.Size(size.width, thumb), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
     }
 }
 
@@ -1427,3 +1435,76 @@ private fun formatSize(bytes: Long): String = when {
     bytes < 1024L * 1024L * 1024L -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
     else -> String.format(Locale.ROOT, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
 }
+
+@Composable
+private fun StorageAnalysisPage(entries: List<DocumentFile>, onRefresh: () -> Unit, onOpenStorage: () -> Unit, contentPadding: PaddingValues) {
+    val context = LocalContext.current
+    val files = entries.filterNot { it.isDirectory }; val folders = entries.filter { it.isDirectory }
+    val bytes = files.sumOf { runCatching { it.length() }.getOrDefault(0L) }
+    val types = files.groupingBy { it.type?.substringBefore('/') ?: it.name?.substringAfterLast('.', "other") ?: "other" }.eachCount().entries.sortedByDescending { it.value }.take(8)
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Current folder overview", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Figures describe the folder currently open in Storage, not a whole-device scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnalysisMetric("Files", files.size.toString(), Modifier.weight(1f)); AnalysisMetric("Folders", folders.size.toString(), Modifier.weight(1f))
+            AnalysisMetric("Known size", android.text.format.Formatter.formatFileSize(context, bytes), Modifier.weight(1f))
+        }
+        Text("File types", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (types.isEmpty()) Text("No files in the current folder.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        types.forEach { (type, count) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(type.uppercase()); Text(count.toString()) }; LinearProgressIndicator(progress = { count.toFloat() / files.size.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth()) }
+        Button(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("Refresh current folder") }
+        OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Open Storage") }
+    }
+}
+@Composable private fun AnalysisMetric(label: String, value: String, modifier: Modifier = Modifier) { Card(modifier) { Column(Modifier.padding(10.dp)) { Text(label, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1) } } }
+@Composable
+private fun FileSharePage(onChooseFile: () -> Unit, onOpenStorage: () -> Unit, contentPadding: PaddingValues) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Share a file", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Select a file and Android opens the system share sheet for installed apps and sharing services.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onChooseFile, modifier = Modifier.fillMaxWidth()) { Text("Choose file to share") }
+        OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Browse files in Storage") }
+        Text("AKI FILES grants temporary read access to the selected item. The receiving app or service controls delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+@Composable
+private fun SettingsPage(viewMode: String, itemScale: String, sortMode: String, groupMode: String, filterMode: String, allFilesAccessGranted: Boolean,
+    onViewMode: (String) -> Unit, onItemScale: (String) -> Unit, onSortMode: (String) -> Unit, onGroupMode: (String) -> Unit, onFilterMode: (String) -> Unit,
+    onRequestAccess: () -> Unit, onAbout: () -> Unit, contentPadding: PaddingValues) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Storage preferences", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        SettingsChoice("Default view", viewMode, listOf("LIST","DETAILS","TILES","CONTENT"), onViewMode)
+        SettingsChoice("Item size", itemScale, listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE"), onItemScale)
+        SettingsChoice("Sort by", sortMode, listOf("NAME","TYPE","SIZE","MODIFIED"), onSortMode)
+        SettingsChoice("Group by", groupMode, listOf("NONE","TYPE","DATE","FOLDERS"), onGroupMode)
+        SettingsChoice("Filter", filterMode, listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES"), onFilterMode)
+        Divider(); Text("Android permissions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(if (allFilesAccessGranted) "Broad shared-storage access is available." else "Broad access is off. Folder access may still work through Android's folder picker.", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = onRequestAccess, modifier = Modifier.fillMaxWidth()) { Text("Manage storage access") }
+        OutlinedButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text("About AKI FILES") }
+    }
+}
+@Composable
+private fun SettingsChoice(label: String, selected: String, options: List<String>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column { Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(selected.replace('_',' ').lowercase().replaceFirstChar { it.uppercase() }) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { options.forEach { option -> DropdownMenuItem(text = { Text(option.replace('_',' ').lowercase().replaceFirstChar { it.uppercase() }) }, onClick = { onSelect(option); expanded = false }) } }
+    } }
+}
+@Composable
+private fun HelpPage(onStorage: () -> Unit, onVault: () -> Unit, onSettings: () -> Unit, onShare: () -> Unit, contentPadding: PaddingValues) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Text("Quick guide", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        HelpEntry("Browse files", "Open Storage, choose a location, then tap a folder to enter it. Long-press an item to select it.")
+        HelpEntry("Manage files", "Use View, Sort, Filter and Group. Selected items can be copied, moved, shared, renamed or deleted when the provider permits.")
+        HelpEntry("Protect private items", "Open Vault and complete device authentication before importing or managing encrypted items.")
+        HelpEntry("Share files", "Choose a file in File Share to open Android's share sheet. The destination app controls delivery.")
+        HelpEntry("Storage access", "Android may require folder selection or special access. If permission is revoked, select the location again.")
+        OutlinedButton(onClick = onStorage, modifier = Modifier.fillMaxWidth()) { Text("Open Storage") }
+        OutlinedButton(onClick = onVault, modifier = Modifier.fillMaxWidth()) { Text("Open Vault") }
+        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text("Open File Share") }
+        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text("Open Settings") }
+    }
+}
+@Composable private fun HelpEntry(title: String, description: String) { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, fontWeight = FontWeight.SemiBold); Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
