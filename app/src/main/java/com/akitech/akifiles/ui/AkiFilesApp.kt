@@ -940,6 +940,7 @@ private fun WelcomePanel(onChoose: () -> Unit) {
     }
 }
  
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GlobalDiscoveryPanel(
     files: List<DiscoveredFile>,
