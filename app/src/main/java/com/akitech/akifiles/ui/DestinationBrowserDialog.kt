@@ -139,7 +139,7 @@ internal fun DestinationBrowserDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    HorizontalDivider()
+                    Divider()
                     when {
                         loading -> Text("Loading folders…", style = MaterialTheme.typography.bodyMedium)
                         readError != null -> Text(
