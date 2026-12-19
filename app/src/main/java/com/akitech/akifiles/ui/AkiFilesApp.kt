@@ -908,21 +908,6 @@ fun AkiFilesApp() {
                 AppModulePlaceholder(activeDestination, "Guides, troubleshooting and application information will live here.")
             }
         }
-    }               val images = entries.filter { !it.isDirectory && FileOpenRouter.resolve(it.type, it.name).viewer == BuiltInViewer.IMAGE }
-                                            gallery = images
-                                            galleryIndex = images.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
-                                        }
-                                        else -> openDocument(context, document)
-                                    }
-                                }
-                            },
-                            onProperties = { propertiesTarget = it }
-                        )
-                    }
-                }
-            }
-            Text("PRIVATE BY DEFAULT  •  STORAGE ACCESS CONTROLLED BY YOU", modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 
     textViewer?.let { TextReaderDialog(document = it, onDismiss = { textViewer = null }) }
