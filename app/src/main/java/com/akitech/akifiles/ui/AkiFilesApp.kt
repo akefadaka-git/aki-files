@@ -913,7 +913,6 @@ fun AkiFilesApp() {
     pdfViewer?.let { PdfReaderDialog(document = it, onDismiss = { pdfViewer = null }) }
     mediaViewer?.let { MediaPlayerDialog(document = it, isVideo = mediaIsVideo, onDismiss = { mediaViewer = null }) }
     if (gallery.isNotEmpty()) ImageViewerDialog(images = gallery, startIndex = galleryIndex, onDismiss = { gallery = emptyList() })
-    }
 }
 
 @Composable
