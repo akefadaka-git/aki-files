@@ -3,42 +3,26 @@ package com.akitech.akifiles.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,151 +30,472 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.DocumentOperations
 import com.akitech.akifiles.storage.FileOpenRouter
-import kotlinx.coroutines.launch
+import com.akitech.akifiles.storage.StorageLocation
+import com.akitech.akifiles.storage.StorageLocationKind
+import com.akitech.akifiles.storage.StorageLocationRegistry
+import com.akitech.akifiles.storage.StorageStatistics
+import com.akitech.akifiles.storage.StorageStatisticsScanner
+import com.akitech.akifiles.storage.StorageCategory
+import com.akitech.akifiles.storage.DiscoveredFile
+import com.akitech.akifiles.storage.GlobalFileDiscovery
+import com.akitech.akifiles.ui.storage.StorageScreenState
+import com.akitech.akifiles.vault.VaultBiometricAuthenticator
+import com.akitech.akifiles.vault.VaultKeyStore
+import com.akitech.akifiles.vault.VaultSession
+import com.akitech.akifiles.vault.VaultStorage
+import com.akitech.akifiles.vault.VaultItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+private enum class BrowserView(val label: String) { LIST("List"), DETAILS("Details"), TILES("Tiles"), CONTENT("Content") }
+private enum class ItemScale(val label: String, val columns: Int, val iconSize: Int) {
+    SMALL("Small", 4, 26), MEDIUM("Medium", 3, 36), LARGE("Large", 2, 48), EXTRA_LARGE("Extra large", 1, 64)
+}
+private enum class SortMode(val label: String) { NAME("Name"), TYPE("Type"), SIZE("Size"), MODIFIED("Modified") }
+private enum class GroupMode(val label: String) { NONE("None"), TYPE("File type"), DATE("Date"), FOLDERS("Folders first") }
+private enum class FilterMode(val label: String) { ALL("All items"), FOLDERS("Folders"), FILES("Files"), IMAGES("Images"), VIDEOS("Videos"), AUDIO("Audio"), DOCUMENTS("Documents"), ARCHIVES("Archives") }
+
+
+private suspend fun <T> captureFailure(block: suspend () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
+@OptIn(ExperimentalFoundationApi::class)
 @UnstableApi
 @Composable
 fun AkiFilesApp() {
     val context = LocalContext.current
-    val persistedTree = remember {
-        context.contentResolver.persistedUriPermissions
-            .firstOrNull { it.isReadPermission }
-            ?.uri
+    val storageState = remember { StorageScreenState() }
+    var storageLocations by remember { mutableStateOf(StorageLocationRegistry.discover(context)) }
+    val initialStorageRoots = remember {
+        storageLocations.filter { it.root != null && !it.needsUserGrant }.mapNotNull { it.rootUri }
     }
-    var rootUri by remember { mutableStateOf<Uri?>(persistedTree) }
-    var rootDocument by remember { mutableStateOf<DocumentFile?>(null) }
-    var currentDocument by remember { mutableStateOf<DocumentFile?>(null) }
-    var parents by remember { mutableStateOf(emptyList<DocumentFile>()) }
-    var searchQuery by remember { mutableStateOf("") }
+    var storageRoots by remember { mutableStateOf(initialStorageRoots) }
+    var rootUri by storageState.rootUri
+    var statsVisible by rememberSaveable { mutableStateOf(false) }
+    var statsLoading by remember { mutableStateOf(false) }
+    var storageStats by remember { mutableStateOf<StorageStatistics?>(null) }
+    var statsLocationName by remember { mutableStateOf("Internal shared storage") }
+    var globalDiscoveryVisible by rememberSaveable { mutableStateOf(false) }
+    var globalLoading by remember { mutableStateOf(false) }
+    var globalFiles by remember { mutableStateOf(emptyList<DiscoveredFile>()) }
+    val allFilesAccessGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
     var refreshKey by remember { mutableIntStateOf(0) }
+    val allFilesAccessSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        storageLocations = StorageLocationRegistry.discover(context)
+        refreshKey++
+    }
+    var storageMenu by remember { mutableStateOf(false) }
+    var currentDocument by storageState.currentDocument
+    var parents by storageState.parents
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val entries = remember { mutableStateListOf<DocumentFile>() }
-    val selectedUris = remember { mutableStateListOf<Uri>() }
+    val selectedUris = storageState.selectedUris
     val scope = rememberCoroutineScope()
-    var pendingMove by remember { mutableStateOf(false) }
-    var showDeleteConfirmation by remember { mutableStateOf(false) }
+
+    var viewMode by rememberSaveable { mutableStateOf(BrowserView.TILES.name) }
+    var itemScale by rememberSaveable { mutableStateOf(ItemScale.MEDIUM.name) }
+    var sortMode by rememberSaveable { mutableStateOf(SortMode.NAME.name) }
+    var groupMode by rememberSaveable { mutableStateOf(GroupMode.FOLDERS.name) }
+    var filterMode by rememberSaveable { mutableStateOf(FilterMode.ALL.name) }
+    var filterMenu by remember { mutableStateOf(false) }
+    var aboutDialog by remember { mutableStateOf(false) }
+    val shareFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            val mime = context.contentResolver.getType(uri) ?: "*/*"
+            val send = Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = android.content.ClipData.newUri(context.contentResolver, "Shared file", uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            context.startActivity(Intent.createChooser(send, "Share with"))
+        }.onFailure { android.widget.Toast.makeText(context, "Unable to share the selected file.", android.widget.Toast.LENGTH_LONG).show() }
+    }
+    var welcomeCompleted by rememberSaveable {
+        mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+            .getBoolean("welcome_completed", false))
+    }
+    var activeDestinationName by rememberSaveable { mutableStateOf(AppDestination.DASHBOARD.name) }
+    var viewMenu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var groupMenu by remember { mutableStateOf(false) }
+    var newMenu by remember { mutableStateOf(false) }
+    var propertiesTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var createDialog by remember { mutableStateOf(false) }
+    var createKind by remember { mutableStateOf("folder") }
+    var createName by remember { mutableStateOf("") }
+    var createMime by remember { mutableStateOf("text/plain") }
     var renameTarget by remember { mutableStateOf<DocumentFile?>(null) }
     var renameValue by remember { mutableStateOf("") }
-    var textViewerDocument by remember { mutableStateOf<DocumentFile?>(null) }
-    var pdfViewerDocument by remember { mutableStateOf<DocumentFile?>(null) }
-    var mediaPlayerDocument by remember { mutableStateOf<DocumentFile?>(null) }
-    var mediaPlayerIsVideo by remember { mutableStateOf(false) }
-    var galleryDocuments by remember { mutableStateOf(emptyList<DocumentFile>()) }
-    var galleryStartIndex by remember { mutableIntStateOf(0) }
+    var deleteDialog by remember { mutableStateOf(false) }
+    var pendingMove by remember { mutableStateOf(false) }
+    var destinationBrowserVisible by remember { mutableStateOf(false) }
+    var textViewer by remember { mutableStateOf<DocumentFile?>(null) }
+    var pdfViewer by remember { mutableStateOf<DocumentFile?>(null) }
+    var mediaViewer by remember { mutableStateOf<DocumentFile?>(null) }
+    var mediaIsVideo by remember { mutableStateOf(false) }
+    var gallery by remember { mutableStateOf(emptyList<DocumentFile>()) }
+    var galleryIndex by remember { mutableIntStateOf(0) }
 
-    val folderPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
+    val vaultUnlocked = VaultSession.unlocked
+    var vaultUnlockCounter by remember { mutableIntStateOf(0) }
+    var vaultError by remember { mutableStateOf<String?>(null) }
+    var legacyAvailable by remember { mutableStateOf(false) }
+    var migrationDialog by remember { mutableStateOf(false) }
+    var migrationBusy by remember { mutableStateOf(false) }
+    var migrationMessage by remember { mutableStateOf<String?>(null) }
+    var vaultItems by remember { mutableStateOf(emptyList<VaultItem>()) }
+    var showVaultBrowser by remember { mutableStateOf(false) }
+    var vaultDeleteTarget by remember { mutableStateOf<String?>(null) }
+    var vaultExportTarget by remember { mutableStateOf<String?>(null) }
+
+    val activeDestination = AppDestination.valueOf(activeDestinationName)
+    val inStorage = activeDestination == AppDestination.STORAGE
+    val backAction = resolveBackNavigationAction(
+        overlayOpen = destinationBrowserVisible || deleteDialog || createDialog || renameTarget != null || propertiesTarget != null ||
+            aboutDialog || migrationDialog || showVaultBrowser || vaultDeleteTarget != null ||
+            textViewer != null || pdfViewer != null || mediaViewer != null || gallery.isNotEmpty(),
+        selectionActive = inStorage && selectedUris.isNotEmpty(),
+        globalDiscoveryVisible = inStorage && globalDiscoveryVisible,
+        statisticsVisible = inStorage && statsVisible,
+        hasParentFolder = inStorage && parents.isNotEmpty(),
+        storageRootOpen = inStorage && rootUri != null
+    )
+    BackHandler(enabled = welcomeCompleted && (backAction != BackNavigationAction.EXIT_APP || activeDestination != AppDestination.DASHBOARD)) {
+        when (backAction) {
+            BackNavigationAction.DISMISS_OVERLAY -> when {
+                destinationBrowserVisible -> destinationBrowserVisible = false
+                gallery.isNotEmpty() -> gallery = emptyList()
+                mediaViewer != null -> mediaViewer = null
+                pdfViewer != null -> pdfViewer = null
+                textViewer != null -> textViewer = null
+                vaultDeleteTarget != null -> vaultDeleteTarget = null
+                showVaultBrowser -> showVaultBrowser = false
+                migrationDialog -> migrationDialog = false
+                aboutDialog -> aboutDialog = false
+                propertiesTarget != null -> propertiesTarget = null
+                renameTarget != null -> renameTarget = null
+                createDialog -> createDialog = false
+                deleteDialog -> deleteDialog = false
+            }
+            BackNavigationAction.CLEAR_SELECTION -> selectedUris.clear()
+            BackNavigationAction.EXIT_GLOBAL_DISCOVERY -> {
+                globalDiscoveryVisible = false
+                selectedUris.clear()
+            }
+            BackNavigationAction.EXIT_STATISTICS -> statsVisible = false
+            BackNavigationAction.NAVIGATE_UP -> {
+                currentDocument = parents.last()
+                parents = parents.dropLast(1)
+                searchQuery = ""
+                selectedUris.clear()
+            }
+            BackNavigationAction.RETURN_TO_STORAGE_HOME -> {
+                rootUri = null
+                statsVisible = false
+                globalDiscoveryVisible = false
+                searchQuery = ""
+                selectedUris.clear()
+            }
+            BackNavigationAction.EXIT_APP -> {
+                if (activeDestination != AppDestination.DASHBOARD) {
+                    activeDestinationName = AppDestination.DASHBOARD.name
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(vaultUnlockCounter) {
+        if (vaultUnlockCounter > 0) {
+            VaultSession.unlock()
+            delay(VaultKeyStore.AUTHENTICATION_WINDOW_SECONDS * 1000L)
+            VaultSession.lock()
+        }
+    }
+    LaunchedEffect(vaultUnlocked) {
+        if (vaultUnlocked) {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { VaultStorage(context).listItems() to VaultStorage(context).hasLegacyItems() }
+            }
+            result.onSuccess {
+                vaultItems = it.first
+                legacyAvailable = it.second
+            }.onFailure {
+                vaultItems = emptyList()
+                legacyAvailable = false
+                vaultError = it.message ?: "The secure folder could not be opened."
+            }
+        } else {
+            vaultItems = emptyList()
+            legacyAvailable = false
+            showVaultBrowser = false
+        }
+    }
+
+    val vaultExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val itemId = vaultExportTarget
+        if (uri != null && itemId != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("Android could not create the export file.")
+                        output.use { VaultStorage(context).export(itemId, it).getOrThrow() }
+                    }
+                }
+                result.onFailure { vaultError = it.message ?: "Secure export failed." }
+                result.onSuccess { android.widget.Toast.makeText(context, "Secure item exported.", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+        vaultExportTarget = null
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            try {
+            val permission = runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
-            } catch (_: SecurityException) {
-                try {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                } catch (_: SecurityException) {
-                    errorMessage = "Folder access could not be saved. Please choose the folder again."
-                }
+            }.recoverCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            rootUri = uri
-            searchQuery = ""
-            parents = emptyList()
-            errorMessage = null
+            val hasGrant = permission.isSuccess || context.contentResolver.persistedUriPermissions.any {
+                it.uri == uri && it.isReadPermission
+            }
+            if (hasGrant) {
+                storageRoots = (context.contentResolver.persistedUriPermissions
+                    .filter { it.isReadPermission }.map { it.uri } + uri).distinct()
+                storageLocations = StorageLocationRegistry.discover(context)
+                rootUri = uri
+                statsVisible = false
+                searchQuery = ""
+                parents = emptyList()
+                selectedUris.clear()
+                errorMessage = null
+            } else {
+                errorMessage = "Android did not grant persistent access to that storage location. Choose it again."
+            }
         }
     }
 
-    val destinationPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri ->
-        if (uri != null) {
-            val destination = DocumentFile.fromTreeUri(context, uri)
-            if (destination == null || !destination.isDirectory) {
-                android.widget.Toast.makeText(context, "The selected destination is unavailable.", android.widget.Toast.LENGTH_LONG).show()
-            } else {
+    if (destinationBrowserVisible) {
+        DestinationBrowserDialog(
+            locations = storageLocations,
+            initialLocationId = storageLocations.firstOrNull { it.rootUri == rootUri }?.id,
+            operationLabel = if (pendingMove) "Move" else "Copy",
+            selectedCount = selectedUris.size,
+            onDismiss = { destinationBrowserVisible = false },
+            onConfirm = { destination ->
+                destinationBrowserVisible = false
                 scope.launch {
-                    var failure: String? = null
-                    entries.filter { it.uri in selectedUris }.forEach { source ->
-                        val result = if (pendingMove) DocumentOperations.move(context, source, destination)
-                        else DocumentOperations.copy(context, source, destination)
-                        result.exceptionOrNull()?.let { if (failure == null) failure = it.message }
+                    var failures = 0
+                    var completed = 0
+                    val sources = (entries + globalFiles.map { it.document })
+                        .distinctBy { it.uri }
+                        .filter { it.uri in selectedUris }
+                    sources.forEach { source ->
+                        val result = withContext(Dispatchers.IO) {
+                            if (pendingMove) DocumentOperations.move(context, source, destination)
+                            else DocumentOperations.copy(context, source, destination)
+                        }
+                        if (result.isSuccess) completed++ else failures++
                     }
                     selectedUris.clear()
                     refreshKey++
-                    android.widget.Toast.makeText(context, failure ?: if (pendingMove) "Move completed." else "Copy completed.", android.widget.Toast.LENGTH_LONG).show()
+                    val action = if (pendingMove) "Move" else "Copy"
+                    val message = if (failures == 0) {
+                        "$action completed for $completed item(s)."
+                    } else {
+                        "$action completed for $completed item(s); $failures item(s) failed. Originals are retained when verification or source deletion fails."
+                    }
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                 }
+            }
+        )
+    }
+
+    LaunchedEffect(rootUri) {
+        currentDocument = runCatching { rootUri?.let { StorageLocationRegistry.resolve(context, it) } }.getOrNull()
+        parents = emptyList()
+        selectedUris.clear()
+        refreshKey++
+    }
+
+    LaunchedEffect(statsVisible, rootUri, currentDocument?.uri, refreshKey) {
+        if (statsVisible) {
+            val root = currentDocument
+            statsLocationName = storageLocations.firstOrNull { it.rootUri == rootUri }?.name
+                ?: root?.name ?: "Selected storage"
+            if (root != null) {
+                statsLoading = true
+                storageStats = withContext(Dispatchers.IO) { runCatching { StorageStatisticsScanner.scan(root) } }
+                    .getOrNull()
+                statsLoading = false
+            } else {
+                storageStats = null
+                statsLoading = false
             }
         }
     }
 
-    LaunchedEffect(rootUri) {
-        val uri = rootUri
-        rootDocument = uri?.let { DocumentFile.fromTreeUri(context, it) }
-        currentDocument = rootDocument
-        parents = emptyList()
-        refreshKey++
+
+    LaunchedEffect(globalDiscoveryVisible, storageLocations, refreshKey) {
+        if (globalDiscoveryVisible) {
+            globalLoading = true
+            val result = withContext(Dispatchers.IO) { runCatching { GlobalFileDiscovery.scan(storageLocations) } }
+            globalFiles = result.getOrNull()?.files.orEmpty()
+            globalLoading = false
+        }
     }
 
     LaunchedEffect(currentDocument?.uri, refreshKey) {
         val folder = currentDocument
-        if (folder != null) {
+        if (folder == null) entries.clear() else {
             loading = true
             errorMessage = null
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    folder.listFiles().sortedWith(
-                        compareBy<DocumentFile> { !it.isDirectory }
-                            .thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
-                    )
-                }
-            }
+            val result = withContext(Dispatchers.IO) { runCatching { folder.listFiles().toList() } }
             entries.clear()
             result.onSuccess { entries.addAll(it) }
                 .onFailure { errorMessage = "Unable to read this folder. Check that access is still available." }
             loading = false
-        } else {
-            entries.clear()
         }
     }
 
-    val selectedEntries = entries.filter { it.uri in selectedUris }
-    val visibleEntries = entries.filter {
-        it.name.orEmpty().contains(searchQuery, ignoreCase = true)
+    if (!welcomeCompleted) {
+        AppWelcomeScreen(
+            onContinue = {
+                context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean("welcome_completed", true).apply()
+                welcomeCompleted = true
+            }
+        )
+        return
     }
 
-    if (showDeleteConfirmation) {
+    val selected = entries.filter { it.uri in selectedUris }
+    val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) && matchesFilter(it, FilterMode.valueOf(filterMode)) }
+    val sorted = filtered.sortedWith(when (SortMode.valueOf(sortMode)) {
+        SortMode.NAME -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
+        SortMode.TYPE -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { fileType(it).lowercase(Locale.ROOT) }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
+        SortMode.SIZE -> compareBy<DocumentFile> { !it.isDirectory }.thenByDescending { it.length() }
+        SortMode.MODIFIED -> compareBy<DocumentFile> { !it.isDirectory }.thenByDescending { it.lastModified() }
+    })
+    val groups = when (GroupMode.valueOf(groupMode)) {
+        GroupMode.NONE -> listOf("ALL ITEMS" to sorted)
+        GroupMode.FOLDERS -> sorted.groupBy { if (it.isDirectory) "FOLDERS" else "FILES" }.toList().sortedBy { if (it.first == "FOLDERS") 0 else 1 }
+        GroupMode.TYPE -> sorted.groupBy { if (it.isDirectory) "FOLDERS" else fileType(it).uppercase(Locale.ROOT) }.toList().sortedBy { it.first }
+        GroupMode.DATE -> sorted.groupBy { dateBucket(it.lastModified()) }.toList().sortedBy { it.first }
+    }
+
+    if (migrationDialog) {
         AlertDialog(
-            onDismissRequest = { showDeleteConfirmation = false },
+            onDismissRequest = { if (!migrationBusy) migrationDialog = false },
+            title = { Text("Migrate existing vault items?") },
+            text = { Text("Each legacy item will be authenticated, re-encrypted and verified. Original encrypted data is preserved if migration is interrupted.") },
+            confirmButton = {
+                TextButton(enabled = !migrationBusy, onClick = {
+                    migrationDialog = false
+                    migrationBusy = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            captureFailure {
+                                val storage = VaultStorage(context)
+                                val report = storage.migrateLegacyItems().getOrThrow()
+                                report to storage.hasLegacyItems()
+                            }
+                        }
+                        result.onSuccess { (report, hasLegacyItems) ->
+                            legacyAvailable = hasLegacyItems
+                            migrationMessage = "Migration complete: " + report.migrated + " migrated; " + report.remaining + " remaining."
+                        }.onFailure { migrationMessage = it.message ?: "Migration failed; originals were preserved." }
+                        migrationBusy = false
+                    }
+                }) { Text(if (migrationBusy) "Migrating…" else "Migrate securely") }
+            },
+            dismissButton = { TextButton(enabled = !migrationBusy, onClick = { migrationDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (deleteDialog) {
+        AlertDialog(
+            onDismissRequest = { deleteDialog = false },
             title = { Text("Delete selected items?") },
-            text = { Text("The selected storage provider will be asked to delete ${selectedEntries.size} item(s). This action may not be undoable.") },
+            text = { Text("Ask the selected storage provider to delete " + selected.size + " item(s). This may not be undoable.") },
             confirmButton = {
                 TextButton(onClick = {
-                    showDeleteConfirmation = false
+                    deleteDialog = false
                     scope.launch {
-                        var failure: String? = null
-                        selectedEntries.forEach { item ->
-                            DocumentOperations.delete(item).exceptionOrNull()?.let { if (failure == null) failure = it.message }
-                        }
+                        var failures = 0
+                        selected.forEach { if (DocumentOperations.delete(it).isFailure) failures++ }
                         selectedUris.clear()
                         refreshKey++
-                        android.widget.Toast.makeText(context, failure ?: "Delete completed.", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(context, if (failures == 0) "Delete completed." else failures.toString() + " item(s) could not be deleted.", android.widget.Toast.LENGTH_LONG).show()
                     }
                 }) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { showDeleteConfirmation = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (createDialog) {
+        AlertDialog(
+            onDismissRequest = { createDialog = false },
+            title = { Text(if (createKind == "folder") "New folder" else "New file") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (createKind == "file") {
+                        Text("Choose file type")
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            listOf("TXT" to "text/plain", "MD" to "text/markdown", "CSV" to "text/csv").forEach { pair ->
+                                TextButton(onClick = {
+                                    createMime = pair.second
+                                    createName = when (pair.second) {
+                                        "text/csv" -> "New file.csv"
+                                        "text/markdown" -> "New file.md"
+                                        else -> "New file.txt"
+                                    }
+                                }) { Text(pair.first) }
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = createName, onValueChange = { createName = it }, singleLine = true, label = { Text("Name") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val parent = currentDocument
+                    val name = createName.trim()
+                    if (parent == null || name.isBlank()) return@TextButton
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                check(parent.findFile(name) == null) { "An item with that name already exists." }
+                                val item = if (createKind == "folder") parent.createDirectory(name) else parent.createFile(createMime, name)
+                                item ?: error("The storage provider could not create this item.")
+                            }
+                        }
+                        android.widget.Toast.makeText(context, result.exceptionOrNull()?.message ?: "Created successfully.", android.widget.Toast.LENGTH_LONG).show()
+                        createDialog = false
+                        createName = ""
+                        refreshKey++
+                    }
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { createDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -198,9 +503,7 @@ fun AkiFilesApp() {
         AlertDialog(
             onDismissRequest = { renameTarget = null },
             title = { Text("Rename item") },
-            text = {
-                OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true, label = { Text("New name") })
-            },
+            text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true, label = { Text("New name") }) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -216,264 +519,1025 @@ fun AkiFilesApp() {
         )
     }
 
-    Scaffold { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = AppIdentity.NAME,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = AppIdentity.TAGLINE,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                TextButton(onClick = { folderPicker.launch(rootUri) }) {
-                    Text(if (rootUri == null) "Choose folder" else "Change folder")
-                }
+    if (aboutDialog) {
+        AlertDialog(onDismissRequest = { aboutDialog = false }, title = { Text("About AKI FILES") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(AppIdentity.NAME, fontWeight = FontWeight.Bold)
+                Text(AppIdentity.TAGLINE)
+                Text("A private-first file workspace with local storage access, encrypted secure storage and built-in file experiences.")
+                Text("Your files remain in storage locations you explicitly select. AI organization features are advisory and require your confirmation for actions.")
+                Text("Version 0.1.0  •  Aki Tech PLC")
             }
+        }, confirmButton = { TextButton(onClick = { aboutDialog = false }) { Text("Close") } })
+    }
 
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Your files, your control", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Browse a folder you choose. AKI FILES does not request broad storage access.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Text("⌁", style = MaterialTheme.typography.headlineLarge)
-                }
-            }
-
-            if (rootUri != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = currentDocument?.name ?: "Selected folder",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (parents.isNotEmpty()) {
-                        TextButton(onClick = {
-                            currentDocument = parents.last()
-                            parents = parents.dropLast(1)
-                            searchQuery = ""
-                        }) { Text("Up") }
-                    }
-                    TextButton(onClick = { refreshKey++ }) { Text("Refresh") }
-                    TextButton(onClick = {
-                        galleryDocuments = entries.filter { item ->
-                            !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE
+    if (showVaultBrowser && vaultUnlocked) {
+        AlertDialog(
+            onDismissRequest = { showVaultBrowser = false },
+            title = { Text("Secure Folder") },
+            text = {
+                Column(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Encrypted items stay inside app-private storage. Names are intentionally not exposed outside the vault.")
+                    if (vaultItems.isEmpty()) {
+                        Text("No encrypted items yet.")
+                    } else {
+                        LazyColumn {
+                            items(vaultItems, key = { it.id }) { item ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Secure item " + item.id.take(8), fontWeight = FontWeight.Medium)
+                                        Text(formatSize(item.encryptedSize), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(onClick = {
+                                        vaultExportTarget = item.id
+                                        vaultExportPicker.launch("AKI-Secure-" + item.id.take(8) + ".bin")
+                                    }) { Text("Export") }
+                                    TextButton(onClick = { vaultDeleteTarget = item.id }) { Text("Delete") }
+                                }
+                            }
                         }
-                        galleryStartIndex = 0
-                    }, enabled = entries.any { item -> !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE }) { Text("Gallery") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text("Close") } }
+        )
+    }
+
+    vaultDeleteTarget?.let { itemId ->
+        AlertDialog(
+            onDismissRequest = { vaultDeleteTarget = null },
+            title = { Text("Delete encrypted item?") },
+            text = { Text("This permanently removes the selected encrypted item after a valid authentication check.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vaultDeleteTarget = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            captureFailure {
+                                val storage = VaultStorage(context)
+                                storage.delete(itemId).getOrThrow()
+                                storage.listItems()
+                            }
+                        }
+                        result.onSuccess { vaultItems = it }.onFailure {
+                            vaultError = it.message ?: "The secure item could not be deleted. Unlock again if the session expired."
+                        }
+                    }
+                }) { Text("Delete securely") }
+            },
+            dismissButton = { TextButton(onClick = { vaultDeleteTarget = null }) { Text("Cancel") } }
+        )
+    }
+
+    propertiesTarget?.let { item ->
+        AlertDialog(
+            onDismissRequest = { propertiesTarget = null },
+            title = { Text("Properties") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    PropertyLine("Name", item.name ?: "Unknown")
+                    PropertyLine("Kind", if (item.isDirectory) "Folder" else fileType(item))
+                    PropertyLine("MIME", item.type ?: "Not provided")
+                    PropertyLine("Size", if (item.isDirectory) "Provider-dependent" else formatSize(item.length()))
+                    PropertyLine("Modified", if (item.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.lastModified())) else "Not provided")
+                    PropertyLine("Location", item.uri.toString())
+                    PropertyLine("Readable / writable", item.canRead().toString() + " / " + item.canWrite().toString())
+                }
+            },
+            confirmButton = { TextButton(onClick = { propertiesTarget = null }) { Text("Close") } }
+        )
+    }
+
+    AppShell(
+        destination = activeDestination,
+        onDestinationSelected = { destination ->
+            activeDestinationName = destination.name
+            selectedUris.clear()
+            globalDiscoveryVisible = false
+            statsVisible = false
+        }
+    ) { padding ->
+        when (activeDestination) {
+            AppDestination.DASHBOARD -> Box(Modifier.fillMaxSize().padding(padding)) {
+                AppDashboardPage(onNavigate = { destination -> activeDestinationName = destination.name })
+            }
+            AppDestination.STORAGE -> Column(
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+            if (globalDiscoveryVisible) {
+                GlobalDiscoveryPanel(
+                    files = globalFiles,
+                    loading = globalLoading,
+                    selectedUris = selectedUris,
+                    onToggleSelection = { uri -> if (uri in selectedUris) selectedUris.remove(uri) else selectedUris.add(uri) },
+                    onBack = { globalDiscoveryVisible = false; selectedUris.clear() },
+                    onRefresh = { refreshKey++ },
+                    onCopy = { pendingMove = false; destinationBrowserVisible = true },
+                    onMove = { pendingMove = true; destinationBrowserVisible = true },
+                    onOpen = { item -> openDocument(context, item.document) }
+                )
+            } else if (rootUri == null) {
+                if (statsVisible) {
+                    StorageStatisticsPanel(
+                        locationName = statsLocationName,
+                        locations = storageLocations,
+                        statistics = storageStats,
+                        loading = statsLoading,
+                        onBack = { statsVisible = false },
+                        onRefresh = { storageLocations = StorageLocationRegistry.discover(context); refreshKey++ },
+                        onOpenLocation = { location ->
+                            if (location.root != null && !location.needsUserGrant) {
+                                rootUri = location.rootUri
+                                statsLocationName = location.name
+                                statsVisible = false
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                }
+                            } else {
+                                errorMessage = "Choose the root of " + location.name + " using Android's storage picker."
+                                folderPicker.launch(null)
+                            }
+                        }
+                    )
+                } else {
+                    StorageHomePanel(
+                        locations = storageLocations,
+                        onOpen = { location ->
+                            if (location.root != null && !location.needsUserGrant) rootUri = location.rootUri
+                            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                }
+                            } else {
+                                errorMessage = "Choose the root of " + location.name + " using Android's storage picker."
+                                folderPicker.launch(null)
+                            }
+                        },
+                        onAnalyze = { location ->
+                            statsLocationName = location.name
+                            rootUri = location.rootUri
+                            statsVisible = true
+                        },
+                        onAddLocation = { folderPicker.launch(null) },
+                        onGlobalDiscovery = { selectedUris.clear(); globalDiscoveryVisible = true },
+                        onEnableFullAccess = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                }
+                            } else folderPicker.launch(null)
+                        },
+                        allFilesAccessGranted = allFilesAccessGranted,
+                        onRefresh = { storageLocations = StorageLocationRegistry.discover(context) }
+                    )
+                }
+            } else if (statsVisible) {
+                StorageStatisticsPanel(
+                    locationName = statsLocationName,
+                    locations = storageLocations,
+                    statistics = storageStats,
+                    loading = statsLoading,
+                    onBack = { statsVisible = false },
+                    onRefresh = { refreshKey++ },
+                    onOpenLocation = { location ->
+                        if (location.root != null && !location.needsUserGrant) {
+                            rootUri = location.rootUri
+                            statsVisible = true
+                        } else folderPicker.launch(null)
+                    }
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("FILE EXPLORER  ·  " + (storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "STORAGE"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(currentDocument?.name ?: "Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (parents.isNotEmpty()) TextButton(onClick = {
+                        currentDocument = parents.last()
+                        parents = parents.dropLast(1)
+                        searchQuery = ""
+                    }) { Text("Up") }
+                    TextButton(onClick = { refreshKey++ }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)) { Text("↻") }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { currentDocument = parents.firstOrNull(); parents = emptyList(); searchQuery = "" }, enabled = parents.isNotEmpty()) {
+                        Text(storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "Root")
+                    }
+                    parents.forEachIndexed { index, folder ->
+                        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = {
+                            currentDocument = folder
+                            parents = parents.take(index)
+                            searchQuery = ""
+                            selectedUris.clear()
+                        }) { Text(folder.name ?: "Folder") }
+                    }
+                    if (parents.isNotEmpty()) Text("›")
+                    Text(currentDocument?.name ?: "Root", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("Search this folder") }
+                    value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.fillMaxWidth().height(54.dp),
+                    singleLine = true, label = { Text("Search files and folders") }, leadingIcon = { Text("⌕") }
                 )
-                if (selectedEntries.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Box {
+                        TextButton(onClick = { viewMenu = true }) { Text("View") }
+                        DropdownMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false }) {
+                            BrowserView.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { viewMode = mode.name; viewMenu = false }) }
+                            Divider()
+                            Text("ITEM SIZE", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            ItemScale.values().forEach { scale -> DropdownMenuItem(text = { Text(scale.label) }, onClick = { itemScale = scale.name; viewMenu = false }) }
+                        }
+                    }
+                    Box {
+                        TextButton(onClick = { sortMenu = true }) { Text("Sort") }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            SortMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { sortMode = mode.name; sortMenu = false }) }
+                        }
+                    }
+                    Box {
+                        TextButton(onClick = { filterMenu = true }) { Text("Filter") }
+                        DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
+                            FilterMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { filterMode = mode.name; filterMenu = false }) }
+                        }
+                    }
+                    Box {
+                        TextButton(onClick = { groupMenu = true }) { Text("Group By") }
+                        DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
+                            GroupMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label) }, onClick = { groupMode = mode.name; groupMenu = false }) }
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        TextButton(onClick = { newMenu = true }) { Text("+ New") }
+                        DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
+                            DropdownMenuItem(text = { Text("Folder") }, onClick = { createKind = "folder"; createName = ""; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("Text file (.txt)") }, onClick = { createKind = "file"; createMime = "text/plain"; createName = "New file.txt"; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("Markdown (.md)") }, onClick = { createKind = "file"; createMime = "text/markdown"; createName = "New file.md"; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("CSV (.csv)") }, onClick = { createKind = "file"; createMime = "text/csv"; createName = "New file.csv"; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("JSON (.json)") }, onClick = { createKind = "file"; createMime = "application/json"; createName = "New file.json"; createDialog = true; newMenu = false })
+                            DropdownMenuItem(text = { Text("HTML (.html)") }, onClick = { createKind = "file"; createMime = "text/html"; createName = "New file.html"; createDialog = true; newMenu = false })
+                        }
+                    }
+                }
+
+                if (selected.isNotEmpty()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
-                        Text("${selectedEntries.size} selected", style = MaterialTheme.typography.labelSmall)
-                        TextButton(onClick = { pendingMove = false; destinationPicker.launch(null) }) { Text("Copy") }
-                        TextButton(onClick = { pendingMove = true; destinationPicker.launch(null) }) { Text("Move") }
-                        TextButton(onClick = { renameTarget = selectedEntries.singleOrNull(); renameValue = renameTarget?.name.orEmpty() }, enabled = selectedEntries.size == 1) { Text("Rename") }
-                        TextButton(onClick = { showDeleteConfirmation = true }) { Text("Delete") }
+                        Text(selected.size.toString() + " selected", style = MaterialTheme.typography.labelSmall)
+                        TextButton(onClick = { selectedUris.clear() }) { Text("× Cancel") }
+                        TextButton(enabled = selected.size == 1 && !selected.single().isDirectory, onClick = {
+                            val item = selected.single()
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = item.type ?: "*/*"
+                                    putExtra(Intent.EXTRA_STREAM, item.uri)
+                                    clipData = android.content.ClipData.newUri(context.contentResolver, item.name, item.uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share file"))
+                            }.onFailure { android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show() }
+                        }) { Text("Share") }
+                        TextButton(onClick = { pendingMove = false; destinationBrowserVisible = true }) { Text("Copy") }
+                        TextButton(onClick = { pendingMove = true; destinationBrowserVisible = true }) { Text("Move") }
+                        TextButton(
+                            enabled = selected.isNotEmpty() && selected.none { it.isDirectory },
+                            onClick = {
+                                if (!vaultUnlocked) {
+                                    vaultError = "Unlock Secure Folder before moving files into it."
+                                } else {
+                                    val sources = (entries + globalFiles.map { it.document }).distinctBy { it.uri }.filter { it.uri in selectedUris }
+                                    scope.launch {
+                                        var moved = 0
+                                        var failures = 0
+                                        sources.forEach { source ->
+                                            val imported = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    val input = context.contentResolver.openInputStream(source.uri)
+                                                        ?: error("Could not read " + (source.name ?: "selected file"))
+                                                    VaultStorage(context).import(input).getOrThrow()
+                                                }
+                                            }
+                                            if (imported.isSuccess) {
+                                                val deletion = DocumentOperations.delete(source)
+                                                if (deletion.isSuccess) moved++ else failures++
+                                            } else failures++
+                                        }
+                                        selectedUris.clear()
+                                        refreshKey++
+                                        val refreshedVault = withContext(Dispatchers.IO) {
+                                            runCatching { VaultStorage(context).listItems() }
+                                        }
+                                        refreshedVault.onSuccess { vaultItems = it }
+                                            .onFailure { vaultError = it.message ?: "The Secure Folder could not be refreshed." }
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            moved.toString() + " file(s) moved into Secure Folder; " + failures.toString() + " item(s) need attention.",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        ) { Text("Move to Secure Folder") }
+                        TextButton(enabled = selected.size == 1, onClick = { propertiesTarget = selected.singleOrNull() }) { Text("Properties") }
+                        TextButton(enabled = selected.size == 1, onClick = { renameTarget = selected.singleOrNull(); renameValue = renameTarget?.name.orEmpty() }) { Text("Rename") }
+                        TextButton(onClick = { deleteDialog = true }) { Text("Delete") }
                         TextButton(onClick = { selectedUris.clear() }) { Text("Clear") }
                     }
                 }
+
                 when {
-                    loading -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(24.dp),
-                            horizontalArrangement = Arrangement.Center
-                        ) { CircularProgressIndicator(modifier = Modifier.size(28.dp)) }
+                    loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    errorMessage != null -> EmptyState("Storage unavailable", errorMessage.orEmpty(), "Choose folder again") { folderPicker.launch(rootUri) }
+                    sorted.isEmpty() -> EmptyState(if (searchQuery.isBlank()) "Nothing here yet" else "No matching items", if (searchQuery.isBlank()) "Create a folder or file to get started." else "Try another search term.", if (searchQuery.isBlank()) "Create folder" else "Clear search") {
+                        if (searchQuery.isBlank()) { createKind = "folder"; createName = ""; createDialog = true } else searchQuery = ""
                     }
-                    errorMessage != null -> EmptyState(
-                        title = "Folder unavailable",
-                        message = errorMessage.orEmpty(),
-                        action = "Choose folder again",
-                        onAction = { folderPicker.launch(rootUri) }
-                    )
-                    visibleEntries.isEmpty() -> EmptyState(
-                        title = if (searchQuery.isBlank()) "This folder is empty" else "No matching files",
-                        message = if (searchQuery.isBlank()) {
-                            "Files and folders you can access will appear here."
-                        } else {
-                            "Try another name or clear your search."
-                        },
-                        action = if (searchQuery.isBlank()) null else "Clear search",
-                        onAction = { searchQuery = "" }
-                    )
-                    else -> LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(visibleEntries, key = { it.uri.toString() }) { document ->
-                            FileEntry(
-                                document = document,
-                                selected = document.uri in selectedUris,
-                                onLongClick = { if (document.uri !in selectedUris) selectedUris.add(document.uri) },
-                                onClick = {
-                                    if (selectedUris.isNotEmpty()) {
-                                        if (document.uri in selectedUris) selectedUris.remove(document.uri) else selectedUris.add(document.uri)
-                                    } else if (document.isDirectory) {
-                                        currentDocument?.let { parents = parents + it }
-                                        currentDocument = document
-                                        searchQuery = ""
-                                    } else {
-                                        val route = FileOpenRouter.resolve(document.type, document.name)
-                                        when (route.viewer) {
-                                            BuiltInViewer.TEXT -> textViewerDocument = document
-                                            BuiltInViewer.PDF -> pdfViewerDocument = document
-                                            BuiltInViewer.AUDIO -> { mediaPlayerDocument = document; mediaPlayerIsVideo = false }
-                                            BuiltInViewer.VIDEO -> { mediaPlayerDocument = document; mediaPlayerIsVideo = true }
-                                            BuiltInViewer.IMAGE -> {
-                                                val images = entries.filter { item ->
-                                                    !item.isDirectory && FileOpenRouter.resolve(item.type, item.name).viewer == BuiltInViewer.IMAGE
+                    else -> Box(Modifier.fillMaxWidth().weight(1f)) {
+                        BrowserContent(
+                            groups, BrowserView.valueOf(viewMode), ItemScale.valueOf(itemScale), selectedUris,
+                            onSelect = { if (it.uri in selectedUris) selectedUris.remove(it.uri) else selectedUris.add(it.uri) },
+                            onContextAction = { document, action ->
+                                when (action) {
+                                    "Select" -> { if (document.uri in selectedUris) selectedUris.remove(document.uri) else selectedUris.add(document.uri) }
+                                    "Copy", "Move" -> {
+                                        selectedUris.clear()
+                                        selectedUris.add(document.uri)
+                                        pendingMove = action == "Move"
+                                        destinationBrowserVisible = true
+                                    }
+                                    "Share" -> runCatching {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = document.type ?: "*/*"
+                                            putExtra(Intent.EXTRA_STREAM, document.uri)
+                                            clipData = android.content.ClipData.newUri(context.contentResolver, document.name, document.uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Share file"))
+                                    }.onFailure {
+                                        android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                    "Rename" -> { renameTarget = document; renameValue = document.name.orEmpty() }
+                                    "Delete" -> { selectedUris.clear(); selectedUris.add(document.uri); deleteDialog = true }
+                                    "Details" -> propertiesTarget = document
+                                    "Add to Vault" -> {
+                                        if (!vaultUnlocked) {
+                                            vaultError = "Unlock Secure Folder before moving files into it."
+                                        } else if (document.isDirectory) {
+                                            vaultError = "Add folders to Vault is not supported yet."
+                                        } else {
+                                            scope.launch {
+                                                val imported = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        val input = context.contentResolver.openInputStream(document.uri)
+                                                            ?: error("Could not read " + (document.name ?: "selected file"))
+                                                        input.use { VaultStorage(context).import(it).getOrThrow() }
+                                                    }
                                                 }
-                                                galleryDocuments = images
-                                                galleryStartIndex = images.indexOfFirst { it.uri == document.uri }.let { if (it < 0) 0 else it }
+                                                if (imported.isSuccess) {
+                                                    val deletion = DocumentOperations.delete(document)
+                                                    if (deletion.isSuccess) {
+                                                        android.widget.Toast.makeText(context, "Item moved into Secure Folder.", android.widget.Toast.LENGTH_LONG).show()
+                                                    } else {
+                                                        vaultError = "The item was imported, but the original could not be deleted. Both copies were retained."
+                                                    }
+                                                } else {
+                                                    vaultError = imported.exceptionOrNull()?.message ?: "Vault import failed."
+                                                }
+                                                refreshKey++
                                             }
-                                            else -> openDocument(context, document)
                                         }
                                     }
                                 }
-                            )
+                            },
+                            onOpen = { document ->
+                                if (selectedUris.isNotEmpty()) {
+                                    if (document.uri in selectedUris) selectedUris.remove(document.uri) else selectedUris.add(document.uri)
+                                } else if (document.isDirectory) {
+                                    currentDocument?.let { parents = parents + it }
+                                    currentDocument = document
+                                    searchQuery = ""
+                                    selectedUris.clear()
+                                } else {
+                                    when (FileOpenRouter.resolve(document.type, document.name).viewer) {
+                                        BuiltInViewer.TEXT -> textViewer = document
+                                        BuiltInViewer.PDF -> pdfViewer = document
+                                        BuiltInViewer.AUDIO -> { mediaViewer = document; mediaIsVideo = false }
+                                        BuiltInViewer.VIDEO -> { mediaViewer = document; mediaIsVideo = true }
+                                        BuiltInViewer.IMAGE -> {
+                                            val images = entries.filter { !it.isDirectory && FileOpenRouter.resolve(it.type, it.name).viewer == BuiltInViewer.IMAGE }
+                                            gallery = images
+                                            galleryIndex = images.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
+                                        }
+                                        else -> openDocument(context, document)
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            }
+            AppDestination.VAULT -> Column(
+                Modifier.fillMaxSize().padding(padding).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("Secure Folder", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("Your encrypted private storage. Vault access is protected by device authentication.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (vaultUnlocked) {
+                    Button(onClick = { showVaultBrowser = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open Secure Folder")
+                    }
+                    if (legacyAvailable) OutlinedButton(onClick = { migrationDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Migrate existing vault items")
+                    }
+                    Text("${vaultItems.size} encrypted item(s)", style = MaterialTheme.typography.labelLarge)
+                } else {
+                    Button(onClick = {
+                        val host = context as? FragmentActivity
+                        if (host == null) vaultError = "Secure authentication is unavailable."
+                        else {
+                            vaultError = null
+                            VaultBiometricAuthenticator(host).authenticate { result ->
+                                result.onSuccess { vaultUnlockCounter++ }
+                                    .onFailure { vaultError = it.message ?: "Authentication was not completed." }
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Unlock Secure Folder") }
+                }
+                vaultError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (migrationBusy) CircularProgressIndicator()
+            }
+            AppDestination.ANALYSIS -> StorageAnalysisPage(entries.toList(), { refreshKey++ }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
+            AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
+            AppDestination.SETTINGS -> SettingsPage(viewMode, itemScale, sortMode, groupMode, filterMode, allFilesAccessGranted,
+                { viewMode = it }, { itemScale = it }, { sortMode = it }, { groupMode = it }, { filterMode = it },
+                { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply { data = Uri.parse("package:" + context.packageName) }
+                    allFilesAccessSettings.launch(intent)
+                } }, { aboutDialog = true }, padding)
+            AppDestination.HELP -> HelpPage({ activeDestinationName = AppDestination.STORAGE.name }, { activeDestinationName = AppDestination.VAULT.name },
+                { activeDestinationName = AppDestination.SETTINGS.name }, { activeDestinationName = AppDestination.FILE_SHARE.name }, padding)
+        }
+    }
+
+    textViewer?.let { TextReaderDialog(document = it, onDismiss = { textViewer = null }) }
+    pdfViewer?.let { PdfReaderDialog(document = it, onDismiss = { pdfViewer = null }) }
+    mediaViewer?.let { MediaPlayerDialog(document = it, isVideo = mediaIsVideo, onDismiss = { mediaViewer = null }) }
+    if (gallery.isNotEmpty()) ImageViewerDialog(images = gallery, startIndex = galleryIndex, onDismiss = { gallery = emptyList() })
+}
+
+@Composable
+private fun FileContextMenu(
+    document: DocumentFile,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onOpen: (DocumentFile) -> Unit,
+    onAction: (DocumentFile, String) -> Unit
+) {
+    Box {
+        TextButton(onClick = { onExpandedChange(true) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+            Text("⋮", style = MaterialTheme.typography.titleLarge)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
+            fun perform(action: String) {
+                onExpandedChange(false)
+                onAction(document, action)
+            }
+            DropdownMenuItem(text = { Text("Open") }, onClick = {
+                onExpandedChange(false)
+                onOpen(document)
+            })
+            DropdownMenuItem(text = { Text("Select") }, onClick = { perform("Select") })
+            Divider()
+            DropdownMenuItem(text = { Text("Copy to…") }, onClick = { perform("Copy") })
+            DropdownMenuItem(text = { Text("Move to…") }, onClick = { perform("Move") })
+            DropdownMenuItem(text = { Text("Share") }, enabled = !document.isDirectory, onClick = { perform("Share") })
+            Divider()
+            DropdownMenuItem(text = { Text("Rename") }, onClick = { perform("Rename") })
+            DropdownMenuItem(text = { Text("Delete") }, onClick = { perform("Delete") })
+            DropdownMenuItem(text = { Text("Details") }, onClick = { perform("Details") })
+            DropdownMenuItem(text = { Text("Add to Vault") }, enabled = !document.isDirectory, onClick = { perform("Add to Vault") })
+            Divider()
+            DropdownMenuItem(text = { Text("Compress — coming soon") }, enabled = false, onClick = {})
+            DropdownMenuItem(text = { Text("Extract — coming soon") }, enabled = false, onClick = {})
+        }
+    }
+}
+
+@Composable
+private fun BrowserContent(groups: List<Pair<String, List<DocumentFile>>>, view: BrowserView, scale: ItemScale, selectedUris: List<Uri>, onSelect: (DocumentFile) -> Unit, onContextAction: (DocumentFile, String) -> Unit, onOpen: (DocumentFile) -> Unit) {
+    if (view == BrowserView.TILES) {
+        val state = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+        Box(Modifier.fillMaxSize()) {
+            LazyVerticalGrid(state = state, columns = GridCells.Fixed(scale.columns), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                groups.forEach { group ->
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+                    gridItems(group.second, key = { it.uri.toString() }) { doc -> FileTile(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, onSelect, onOpen, onContextAction) }
+                }
+            }
+            ScrollThumb(state.firstVisibleItemIndex, state.layoutInfo.totalItemsCount, state.layoutInfo.visibleItemsInfo.size)
+        }
+    } else {
+        val state = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(state = state, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 14.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                groups.forEach { group ->
+                    item { Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+                    items(group.second, key = { it.uri.toString() }) { doc ->
+                        when (view) {
+                            BrowserView.LIST -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, false, onSelect, onOpen, onContextAction)
+                            BrowserView.DETAILS -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, true, onSelect, onOpen, onContextAction)
+                            BrowserView.CONTENT -> FileContentCard(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), onSelect, onOpen, onContextAction)
+                            BrowserView.TILES -> Unit
                         }
                     }
                 }
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-                EmptyState(
-                    title = "Start with a folder",
-                    message = "Choose a folder to browse its files. Android will ask you to grant access, and you can change that choice at any time.",
-                    action = "Choose a folder",
-                    onAction = { folderPicker.launch(null) }
-                )
-                Spacer(modifier = Modifier.weight(1f))
             }
-
-            Text(
-                text = "Private by default • Folder access is granted by you",
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            ScrollThumb(state.firstVisibleItemIndex, state.layoutInfo.totalItemsCount, state.layoutInfo.visibleItemsInfo.size)
         }
     }
-    textViewerDocument?.let { document ->
-        TextReaderDialog(document = document, onDismiss = { textViewerDocument = null })
-    }
-    pdfViewerDocument?.let { document ->
-        PdfReaderDialog(document = document, onDismiss = { pdfViewerDocument = null })
-    }
-    mediaPlayerDocument?.let { document ->
-        MediaPlayerDialog(document = document, isVideo = mediaPlayerIsVideo, onDismiss = { mediaPlayerDocument = null })
-    }
-    if (galleryDocuments.isNotEmpty()) {
-        ImageViewerDialog(images = galleryDocuments, startIndex = galleryStartIndex, onDismiss = { galleryDocuments = emptyList() })
-    }
 }
-
 @Composable
-private fun FileEntry(document: DocumentFile, selected: Boolean, onLongClick: () -> Unit, onClick: () -> Unit) {
-    val name = document.name ?: "Unnamed item"
-    val details = if (document.isDirectory) {
-        "Folder"
-    } else {
-        listOfNotNull(
-            document.type?.substringAfter('/')?.uppercase(Locale.ROOT),
-            formatSize(document.length())
-        ).joinToString(" • ").ifBlank { "File" }
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (document.isDirectory) "📁" else "📄",
-                modifier = Modifier.padding(end = 12.dp),
-                style = MaterialTheme.typography.titleLarge
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = details,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun ScrollThumb(first: Int, total: Int, visible: Int) {
+    if (total > visible && visible > 0) {
+        // Resolve theme colors in composition; DrawScope is not a composable context.
+        val trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
+        val thumbColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
+        Box(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.Canvas(
+                Modifier.align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(5.dp)
+                    .padding(vertical = 4.dp)
+            ) {
+                val thumb = (size.height * visible.toFloat() / total.toFloat())
+                    .coerceAtLeast(26.dp.toPx())
+                    .coerceAtMost(size.height)
+                val maxScroll = (total - visible).coerceAtLeast(1)
+                val top = (size.height - thumb) * first.coerceIn(0, maxScroll).toFloat() / maxScroll.toFloat()
+                val radius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+                drawRoundRect(trackColor, cornerRadius = radius)
+                drawRoundRect(
+                    thumbColor,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                    size = androidx.compose.ui.geometry.Size(size.width, thumb),
+                    cornerRadius = radius
                 )
             }
-            Text(
-                text = if (document.isDirectory) "›" else "↗",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EmptyState(
-    title: String,
-    message: String,
-    action: String?,
-    onAction: () -> Unit
+private fun FileTile(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, scale: ItemScale, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onContextAction: (DocumentFile, String) -> Unit) {
+    var contextMenuExpanded by remember { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(17.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
+        Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (selectionMode) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
+                }
+            }
+            Text(fileIcon(doc), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.headlineSmall; ItemScale.LARGE -> MaterialTheme.typography.headlineMedium; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.displaySmall }, modifier = Modifier.padding(vertical = 5.dp))
+            Text(doc.name ?: "Unnamed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (doc.isDirectory) "Folder" else formatSize(doc.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            FileContextMenu(doc, expanded = contextMenuExpanded, onExpandedChange = { contextMenuExpanded = it }, onOpen = onOpen, onAction = onContextAction)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileRow(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, scale: ItemScale, details: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onContextAction: (DocumentFile, String) -> Unit) {
+    var contextMenuExpanded by remember { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = if (scale == ItemScale.SMALL) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(fileIcon(doc), modifier = Modifier.size((scale.iconSize + 8).dp), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.titleLarge; ItemScale.LARGE -> MaterialTheme.typography.headlineSmall; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.headlineMedium })
+            Column(Modifier.weight(1f)) {
+                Text(doc.name ?: "Unnamed", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (doc.isDirectory) "Folder" else fileType(doc) + "  •  " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (details) Text("Modified: " + if (doc.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(doc.lastModified())) else "Unknown", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (selectionMode) Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
+            FileContextMenu(doc, expanded = contextMenuExpanded, onExpandedChange = { contextMenuExpanded = it }, onOpen = onOpen, onAction = onContextAction)
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileContentCard(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onContextAction: (DocumentFile, String) -> Unit) {
+    var contextMenuExpanded by remember { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(18.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(fileIcon(doc), style = MaterialTheme.typography.displaySmall)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(doc.name ?: "Unnamed", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (doc.isDirectory) "Folder" else fileType(doc) + " • " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Tap to open  •  Long press to select", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            if (selectionMode) Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
+            FileContextMenu(doc, expanded = contextMenuExpanded, onExpandedChange = { contextMenuExpanded = it }, onOpen = onOpen, onAction = onContextAction)
+        }
+    }
+}
+
+@Composable
+private fun WelcomePanel(onChoose: () -> Unit) {
+    Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("◈", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+            Text("Welcome to your intelligent file space", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Connect a folder you choose to browse, organize, search and manage files. Your storage stays under your control.", style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = onChoose, modifier = Modifier.fillMaxWidth()) { Text("Choose storage folder") }
+            Text("No broad storage permission required.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+ 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GlobalDiscoveryPanel(
+    files: List<DiscoveredFile>,
+    loading: Boolean,
+    selectedUris: List<Uri>,
+    onToggleSelection: (Uri) -> Unit,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onCopy: () -> Unit,
+    onMove: () -> Unit,
+    onOpen: (DiscoveredFile) -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("📂", style = MaterialTheme.typography.displaySmall)
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(
-            message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (action != null) Button(onClick = onAction) { Text(action) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf("ALL") }
+    var mode by rememberSaveable { mutableStateOf("ALL") }
+    var categoryMenu by remember { mutableStateOf(false) }
+    val now = System.currentTimeMillis()
+    val recentCutoff = now - 30L * 24L * 60L * 60L * 1000L
+    val oldCutoff = now - 365L * 24L * 60L * 60L * 1000L
+    val duplicateKeys = files.groupBy { it.document.name.orEmpty().lowercase(Locale.ROOT) + "|" + it.sizeBytes }
+        .filterValues { it.size > 1 }.keys
+    val filtered = files.asSequence()
+        .filter { it.document.name.orEmpty().contains(query, ignoreCase = true) }
+        .filter { category == "ALL" || it.category.name == category }
+        .filter { when (mode) {
+            "RECENT" -> it.modifiedAt >= recentCutoff
+            "LARGE" -> it.sizeBytes >= 100L * 1024L * 1024L
+            "DUPLICATES" -> (it.document.name.orEmpty().lowercase(Locale.ROOT) + "|" + it.sizeBytes) in duplicateKeys
+            "OLD" -> it.modifiedAt > 0L && it.modifiedAt < oldCutoff
+            else -> true
+        } }
+        .let { sequence -> if (mode == "LARGE") sequence.sortedByDescending { it.sizeBytes } else sequence.sortedByDescending { it.modifiedAt } }
+        .toList()
+    val selected = files.filter { it.document.uri in selectedUris }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ Storage Home") }
+            Column(Modifier.weight(1f)) {
+                Text("GLOBAL DISCOVERY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text("All accessible files", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = onRefresh) { Text("Scan again") }
+        }
+        Text("Search spans every indexed location that AKI FILES can currently access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search all storage locations") })
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf("ALL" to "All", "RECENT" to "Recent", "LARGE" to "Large", "DUPLICATES" to "Potential duplicates", "OLD" to "Older than 1 year").forEach { (key, label) ->
+                FilterChip(selected = mode == key, onClick = { mode = key }, label = { Text(label) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                TextButton(onClick = { categoryMenu = true }) { Text("Type: " + if (category == "ALL") "All" else StorageCategory.valueOf(category).label) }
+                DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
+                    DropdownMenuItem(text = { Text("All file types") }, onClick = { category = "ALL"; categoryMenu = false })
+                    StorageCategory.values().forEach { item ->
+                        DropdownMenuItem(text = { Text(item.label) }, onClick = { category = item.name; categoryMenu = false })
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(filtered.size.toString() + " result(s)", style = MaterialTheme.typography.labelSmall)
+        }
+        if (mode == "DUPLICATES") {
+            Text("Potential duplicates are matched by filename and size only. Review the files before taking action; no automatic deletion is performed.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (selected.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(selected.size.toString() + " selected", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = onCopy) { Text("Copy to…") }
+                TextButton(onClick = onMove) { Text("Move to…") }
+                TextButton(onClick = { selected.forEach { onToggleSelection(it.document.uri) } }) { Text("Clear") }
+            }
+        }
+        when {
+            loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            files.isEmpty() -> EmptyState("No accessible files indexed", "Grant storage access or add a location, then scan again.", "Scan again", onRefresh)
+            filtered.isEmpty() -> EmptyState("No matching files", "Change the search text or file-type filter.", "Clear filters") { query = ""; category = "ALL"; mode = "ALL" }
+            else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(filtered, key = { it.document.uri.toString() }) { item ->
+                    val isSelected = item.document.uri in selectedUris
+                    Card {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection(item.document.uri) })
+                            Column(Modifier.weight(1f).combinedClickable(onClick = { onOpen(item) }, onLongClick = { onToggleSelection(item.document.uri) }).padding(vertical = 5.dp)) {
+                                Text(item.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                                Text(item.locationName + " · " + item.category.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatSize(item.sizeBytes) + " · " + if (item.modifiedAt > 0L) java.text.DateFormat.getDateInstance().format(java.util.Date(item.modifiedAt)) else "Date unknown",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageHomePanel(
+    locations: List<StorageLocation>,
+    onOpen: (StorageLocation) -> Unit,
+    onAnalyze: (StorageLocation) -> Unit,
+    onAddLocation: () -> Unit,
+    onGlobalDiscovery: () -> Unit,
+    onEnableFullAccess: () -> Unit,
+    allFilesAccessGranted: Boolean,
+    onRefresh: () -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("STORAGE HOME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text("Drives & locations", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Browse every storage location Android exposes to AKI FILES.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onRefresh) { Text("Refresh") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onAddLocation, modifier = Modifier.weight(1f)) { Text("＋ Add location") }
+            OutlinedButton(onClick = onGlobalDiscovery, modifier = Modifier.weight(1f)) { Text("Discover files") }
+            if (!allFilesAccessGranted) Button(onClick = onEnableFullAccess, modifier = Modifier.weight(1f)) { Text("Enable full access") }
+        }
+        if (!allFilesAccessGranted) {
+            Text("Full-device shared-storage browsing requires Android's special all-files access. Android still protects app-private and restricted system directories.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (locations.isEmpty()) {
+            EmptyState("No storage locations found", "Android has not exposed a shared-storage volume yet. You can add a folder or provider location.", "Add location", onAddLocation)
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
+                items(locations, key = { it.id }) { location ->
+                    Card(shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (location.kind == StorageLocationKind.INTERNAL) "▣" else if (location.kind == StorageLocationKind.REMOVABLE) "▤" else "▱",
+                                    style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(location.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(location.description + " · " + if (location.mounted) "Available" else "Not mounted",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (location.needsUserGrant) Text("Access needed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            }
+                            if (location.totalBytes != null && location.freeBytes != null) {
+                                val used = location.usedBytes ?: 0L
+                                val fraction = (used.toDouble() / location.totalBytes.toDouble()).toFloat().coerceIn(0f, 1f)
+                                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                                Row {
+                                    Text("Used ${formatSize(used)}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    Text("Free ${formatSize(location.freeBytes)} / ${formatSize(location.totalBytes)}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            } else {
+                                Text("Capacity details are not exposed by this provider.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { onOpen(location) }, enabled = location.mounted, modifier = Modifier.weight(1f)) {
+                                    Text(if (location.needsUserGrant) "Grant access" else "Browse")
+                                }
+                                OutlinedButton(onClick = { onAnalyze(location) }, enabled = location.root != null && !location.needsUserGrant) { Text("Analyze") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageStatisticsPanel(
+    locationName: String,
+    locations: List<StorageLocation>,
+    statistics: StorageStatistics?,
+    loading: Boolean,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenLocation: (StorageLocation) -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ Back") }
+            Column(Modifier.weight(1f)) {
+                Text("STORAGE INTELLIGENCE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text("Storage statistics", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = onRefresh) { Text("Refresh") }
+        }
+        Text(locationName, style = MaterialTheme.typography.titleMedium)
+        val selected = locations.firstOrNull { it.name == locationName }
+        if (selected?.totalBytes != null && selected.freeBytes != null) {
+            val total = selected.totalBytes
+            val free = selected.freeBytes
+            val used = selected.usedBytes ?: 0L
+            val usedPercent = if (total > 0L) used.toDouble() * 100.0 / total else 0.0
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("TOTAL CAPACITY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(formatSize(total), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    LinearProgressIndicator(progress = { (usedPercent / 100.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    Row {
+                        Column(Modifier.weight(1f)) { Text("Used", style = MaterialTheme.typography.labelSmall); Text(formatSize(used) + " · " + String.format(Locale.ROOT, "%.1f%%", usedPercent), fontWeight = FontWeight.SemiBold) }
+                        Column(Modifier.weight(1f)) { Text("Free", style = MaterialTheme.typography.labelSmall); Text(formatSize(free), fontWeight = FontWeight.SemiBold) }
+                    }
+                    Text("System and reserved space are not included in the browsable-file scan; Android does not expose a reliable per-volume OS size here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (loading) {
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else if (statistics == null) {
+            EmptyState("Statistics unavailable", "This location needs permission or could not be scanned.", "Refresh", onRefresh)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatMetric("Files", statistics.scannedFiles.toString(), Modifier.weight(1f))
+                StatMetric("Folders", statistics.scannedFolders.toString(), Modifier.weight(1f))
+                StatMetric("Scanned size", formatSize(statistics.scannedBytes), Modifier.weight(1f))
+            }
+            val documentCategories = setOf(StorageCategory.PDF, StorageCategory.WORD, StorageCategory.SPREADSHEET, StorageCategory.PRESENTATION, StorageCategory.TEXT, StorageCategory.OTHER_DOCUMENTS)
+            val documentFiles = statistics.categories.filter { it.category in documentCategories }
+            val documentCount = documentFiles.sumOf { it.fileCount }
+            val documentBytes = documentFiles.sumOf { it.bytes }
+            Card(shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("DOCUMENTS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(documentCount.toString() + " files", modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                        Text(formatSize(documentBytes) + " · " + String.format(Locale.ROOT, "%.1f%%", if (statistics.scannedBytes > 0L) documentBytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            Text("FILE TYPE BREAKDOWN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(statistics.categories.filter { it.fileCount > 0 }, key = { it.category.name }) { item ->
+                    val percent = if (statistics.scannedBytes > 0L) item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.category.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                Text(item.fileCount.toString() + " files", style = MaterialTheme.typography.bodySmall)
+                            }
+                            LinearProgressIndicator(progress = { (percent / 100.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                            Text(formatSize(item.bytes) + " · " + String.format(Locale.ROOT, "%.1f%%", percent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+            if (statistics.inaccessibleFolders > 0 || statistics.truncated) {
+                Text("Scan limitations: ${statistics.inaccessibleFolders} inaccessible folder(s)" + if (statistics.truncated) "; scan stopped at the safety limit." else ".",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (locations.size > 1) {
+            Text("OTHER STORAGE LOCATIONS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            locations.filter { it.name != locationName }.forEach { location ->
+                TextButton(onClick = { onOpenLocation(location) }) { Text(location.name + "  ›") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier = modifier) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun PropertyLine(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label.uppercase(Locale.ROOT), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        Text(value, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun EmptyState(title: String, message: String, action: String, onAction: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("◈", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onAction) { Text(action) }
+    }
+}
+
+private fun fileIcon(doc: DocumentFile): String {
+    val name = doc.name.orEmpty().lowercase(Locale.ROOT)
+    if (doc.isDirectory) return when (name) {
+        "dcim", "pictures", "photos", "images" -> "🖼️"
+        "movies", "videos" -> "🎬"
+        "music", "audio", "sounds" -> "🎵"
+        "documents", "docs" -> "📚"
+        "downloads" -> "📥"
+        "android" -> "🤖"
+        "backups", "backup" -> "🗄️"
+        "secure", "vault", "secure folder" -> "🔒"
+        "archives", "compressed" -> "🗜️"
+        else -> "📁"
+    }
+    val type = doc.type.orEmpty().lowercase(Locale.ROOT)
+    return when {
+        type.startsWith("image/") || name.matches(Regex(".*\\.(png|jpe?g|gif|webp|heic|bmp)$")) -> "🖼️"
+        type.startsWith("video/") || name.matches(Regex(".*\\.(mp4|mkv|mov|avi|webm)$")) -> "🎬"
+        type.startsWith("audio/") || name.matches(Regex(".*\\.(mp3|wav|aac|flac|ogg|m4a)$")) -> "🎵"
+        type == "application/pdf" || name.endsWith(".pdf") -> "📕"
+        name.matches(Regex(".*\\.(doc|docx|odt|rtf)$")) -> "📝"
+        name.matches(Regex(".*\\.(xls|xlsx|csv)$")) -> "📊"
+        name.matches(Regex(".*\\.(ppt|pptx)$")) -> "📽️"
+        name.matches(Regex(".*\\.(zip|rar|7z|tar|gz)$")) -> "🗜️"
+        name.matches(Regex(".*\\.(kt|java|py|js|ts|html|css|json|xml)$")) -> "💻"
+        type.startsWith("text/") -> "📄"
+        else -> "📦"
+    }
+}
+
+private fun matchesFilter(doc: DocumentFile, filter: FilterMode): Boolean {
+    if (filter == FilterMode.ALL) return true
+    if (filter == FilterMode.FOLDERS) return doc.isDirectory
+    if (doc.isDirectory) return false
+    val mime = doc.type.orEmpty().lowercase(Locale.ROOT)
+    val name = doc.name.orEmpty().lowercase(Locale.ROOT)
+    return when (filter) {
+        FilterMode.ALL -> true
+        FilterMode.FOLDERS -> false
+        FilterMode.FILES -> true
+        FilterMode.IMAGES -> mime.startsWith("image/") || name.matches(Regex(".*\\.(png|jpe?g|gif|webp|heic|bmp)$"))
+        FilterMode.VIDEOS -> mime.startsWith("video/") || name.matches(Regex(".*\\.(mp4|mkv|mov|avi|webm)$"))
+        FilterMode.AUDIO -> mime.startsWith("audio/") || name.matches(Regex(".*\\.(mp3|wav|aac|flac|ogg|m4a)$"))
+        FilterMode.DOCUMENTS -> mime.startsWith("text/") || mime == "application/pdf" || name.matches(Regex(".*\\.(doc|docx|odt|rtf|pdf|txt|md)$"))
+        FilterMode.ARCHIVES -> name.matches(Regex(".*\\.(zip|rar|7z|tar|gz)$"))
+    }
+}
+
+@Composable
+private fun SplashPanel() {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Text("◈", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(16.dp))
+            Text(AppIdentity.NAME, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
+            Text("YOUR FILES. YOUR PRIVACY. YOUR INTELLIGENCE.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(24.dp))
+            CircularProgressIndicator()
+        }
+    }
+}
+
+private fun fileType(doc: DocumentFile): String {
+    if (doc.isDirectory) return "Folder"
+    val mime = doc.type.orEmpty()
+    return mime.substringAfter('/', doc.name?.substringAfterLast('.', "File") ?: "File").uppercase(Locale.ROOT)
+}
+
+private fun dateBucket(timestamp: Long): String {
+    if (timestamp <= 0L) return "DATE UNKNOWN"
+    val age = System.currentTimeMillis() - timestamp
+    return when {
+        age < 86400000L -> "TODAY"
+        age < 604800000L -> "THIS WEEK"
+        age < 2592000000L -> "THIS MONTH"
+        else -> "OLDER"
     }
 }
 
@@ -485,17 +1549,9 @@ private fun openDocument(context: android.content.Context, document: DocumentFil
     try {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
-        android.widget.Toast.makeText(
-            context,
-            "No installed app can open this file type.",
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
+        android.widget.Toast.makeText(context, "No installed app can open this file type.", android.widget.Toast.LENGTH_SHORT).show()
     } catch (_: SecurityException) {
-        android.widget.Toast.makeText(
-            context,
-            "Android could not grant access to this file.",
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
+        android.widget.Toast.makeText(context, "Android could not grant access to this file.", android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -505,3 +1561,76 @@ private fun formatSize(bytes: Long): String = when {
     bytes < 1024L * 1024L * 1024L -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
     else -> String.format(Locale.ROOT, "%.1f GB", bytes / (1024.0 * 1024.0 * 1024.0))
 }
+
+@Composable
+private fun StorageAnalysisPage(entries: List<DocumentFile>, onRefresh: () -> Unit, onOpenStorage: () -> Unit, contentPadding: PaddingValues) {
+    val context = LocalContext.current
+    val files = entries.filterNot { it.isDirectory }; val folders = entries.filter { it.isDirectory }
+    val bytes = files.sumOf { runCatching { it.length() }.getOrDefault(0L) }
+    val types = files.groupingBy { it.type?.substringBefore('/') ?: it.name?.substringAfterLast('.', "other") ?: "other" }.eachCount().entries.sortedByDescending { it.value }.take(8)
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Current folder overview", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Figures describe the folder currently open in Storage, not a whole-device scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnalysisMetric("Files", files.size.toString(), Modifier.weight(1f)); AnalysisMetric("Folders", folders.size.toString(), Modifier.weight(1f))
+            AnalysisMetric("Known size", android.text.format.Formatter.formatFileSize(context, bytes), Modifier.weight(1f))
+        }
+        Text("File types", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        if (types.isEmpty()) Text("No files in the current folder.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        types.forEach { (type, count) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(type.uppercase()); Text(count.toString()) }; LinearProgressIndicator(progress = { count.toFloat() / files.size.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth()) }
+        Button(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("Refresh current folder") }
+        OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Open Storage") }
+    }
+}
+@Composable private fun AnalysisMetric(label: String, value: String, modifier: Modifier = Modifier) { Card(modifier) { Column(Modifier.padding(10.dp)) { Text(label, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1) } } }
+@Composable
+private fun FileSharePage(onChooseFile: () -> Unit, onOpenStorage: () -> Unit, contentPadding: PaddingValues) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Share a file", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Select a file and Android opens the system share sheet for installed apps and sharing services.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onChooseFile, modifier = Modifier.fillMaxWidth()) { Text("Choose file to share") }
+        OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Browse files in Storage") }
+        Text("AKI FILES grants temporary read access to the selected item. The receiving app or service controls delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+@Composable
+private fun SettingsPage(viewMode: String, itemScale: String, sortMode: String, groupMode: String, filterMode: String, allFilesAccessGranted: Boolean,
+    onViewMode: (String) -> Unit, onItemScale: (String) -> Unit, onSortMode: (String) -> Unit, onGroupMode: (String) -> Unit, onFilterMode: (String) -> Unit,
+    onRequestAccess: () -> Unit, onAbout: () -> Unit, contentPadding: PaddingValues) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Storage preferences", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        SettingsChoice("Default view", viewMode, listOf("LIST","DETAILS","TILES","CONTENT"), onViewMode)
+        SettingsChoice("Item size", itemScale, listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE"), onItemScale)
+        SettingsChoice("Sort by", sortMode, listOf("NAME","TYPE","SIZE","MODIFIED"), onSortMode)
+        SettingsChoice("Group by", groupMode, listOf("NONE","TYPE","DATE","FOLDERS"), onGroupMode)
+        SettingsChoice("Filter", filterMode, listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES"), onFilterMode)
+        Divider(); Text("Android permissions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(if (allFilesAccessGranted) "Broad shared-storage access is available." else "Broad access is off. Folder access may still work through Android's folder picker.", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = onRequestAccess, modifier = Modifier.fillMaxWidth()) { Text("Manage storage access") }
+        OutlinedButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text("About AKI FILES") }
+    }
+}
+@Composable
+private fun SettingsChoice(label: String, selected: String, options: List<String>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Column { Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(selected.replace('_',' ').lowercase().replaceFirstChar { it.uppercase() }) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { options.forEach { option -> DropdownMenuItem(text = { Text(option.replace('_',' ').lowercase().replaceFirstChar { it.uppercase() }) }, onClick = { onSelect(option); expanded = false }) } }
+    } }
+}
+@Composable
+private fun HelpPage(onStorage: () -> Unit, onVault: () -> Unit, onSettings: () -> Unit, onShare: () -> Unit, contentPadding: PaddingValues) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Text("Quick guide", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        HelpEntry("Browse files", "Open Storage, choose a location, then tap a folder to enter it. Long-press an item to select it.")
+        HelpEntry("Manage files", "Use View, Sort, Filter and Group. Selected items can be copied, moved, shared, renamed or deleted when the provider permits.")
+        HelpEntry("Protect private items", "Open Vault and complete device authentication before importing or managing encrypted items.")
+        HelpEntry("Share files", "Choose a file in File Share to open Android's share sheet. The destination app controls delivery.")
+        HelpEntry("Storage access", "Android may require folder selection or special access. If permission is revoked, select the location again.")
+        OutlinedButton(onClick = onStorage, modifier = Modifier.fillMaxWidth()) { Text("Open Storage") }
+        OutlinedButton(onClick = onVault, modifier = Modifier.fillMaxWidth()) { Text("Open Vault") }
+        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text("Open File Share") }
+        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text("Open Settings") }
+    }
+}
+@Composable private fun HelpEntry(title: String, description: String) { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, fontWeight = FontWeight.SemiBold); Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
