@@ -587,9 +587,9 @@ fun AkiFilesApp() {
         }
     ) { padding ->
         when (activeDestination) {
-            AppDestination.DASHBOARD -> AppDashboardPage(
-                onNavigate = { destination -> activeDestinationName = destination.name }
-            )
+            AppDestination.DASHBOARD -> Box(Modifier.fillMaxSize().padding(padding)) {
+                AppDashboardPage(onNavigate = { destination -> activeDestinationName = destination.name })
+            }
             AppDestination.STORAGE -> Column(
                 Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -895,22 +895,18 @@ fun AkiFilesApp() {
                 migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (migrationBusy) CircularProgressIndicator()
             }
-            AppDestination.ANALYSIS -> AppModulePlaceholder(
-                destination = activeDestination,
-                message = "Storage insights, large files, duplicates and activity analysis will live here."
-            )
-            AppDestination.FILE_SHARE -> AppModulePlaceholder(
-                destination = activeDestination,
-                message = "File sharing, transfer history and incoming or outgoing transfers will live here."
-            )
-            AppDestination.SETTINGS -> AppModulePlaceholder(
-                destination = activeDestination,
-                message = "Appearance, permissions, storage preferences and application configuration will live here."
-            )
-            AppDestination.HELP -> AppModulePlaceholder(
-                destination = activeDestination,
-                message = "Guides, troubleshooting and application information will live here."
-            )
+            AppDestination.ANALYSIS -> Box(Modifier.fillMaxSize().padding(padding)) {
+                AppModulePlaceholder(activeDestination, "Storage insights, large files, duplicates and activity analysis will live here.")
+            }
+            AppDestination.FILE_SHARE -> Box(Modifier.fillMaxSize().padding(padding)) {
+                AppModulePlaceholder(activeDestination, "File sharing, transfer history and incoming or outgoing transfers will live here.")
+            }
+            AppDestination.SETTINGS -> Box(Modifier.fillMaxSize().padding(padding)) {
+                AppModulePlaceholder(activeDestination, "Appearance, permissions, storage preferences and application configuration will live here.")
+            }
+            AppDestination.HELP -> Box(Modifier.fillMaxSize().padding(padding)) {
+                AppModulePlaceholder(activeDestination, "Guides, troubleshooting and application information will live here.")
+            }
         }
     }               val images = entries.filter { !it.isDirectory && FileOpenRouter.resolve(it.type, it.name).viewer == BuiltInViewer.IMAGE }
                                             gallery = images
