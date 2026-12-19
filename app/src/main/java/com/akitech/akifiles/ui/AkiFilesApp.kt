@@ -55,10 +55,12 @@ private enum class FilterMode(val label: String) { ALL("All items"), FOLDERS("Fo
 fun AkiFilesApp() {
     val context = LocalContext.current
     val initialStorageRoots = remember {
-        context.contentResolver.persistedUriPermissions
-            .filter { it.isReadPermission }
-            .map { it.uri }
-            .distinct()
+        runCatching {
+            context.contentResolver.persistedUriPermissions
+                .filter { it.isReadPermission }
+                .map { it.uri }
+                .distinct()
+        }.getOrDefault(emptyList())
     }
     var storageRoots by remember { mutableStateOf(initialStorageRoots) }
     var rootUri by remember { mutableStateOf<Uri?>(initialStorageRoots.firstOrNull()) }
@@ -209,7 +211,7 @@ fun AkiFilesApp() {
     }
 
     LaunchedEffect(rootUri) {
-        currentDocument = rootUri?.let { DocumentFile.fromTreeUri(context, it) }
+        currentDocument = runCatching { rootUri?.let { DocumentFile.fromTreeUri(context, it) } }.getOrNull()
         parents = emptyList()
         refreshKey++
     }
@@ -253,10 +255,16 @@ fun AkiFilesApp() {
                     migrationDialog = false
                     migrationBusy = true
                     scope.launch {
-                        val result = VaultStorage(context).migrateLegacyItems()
-                        result.onSuccess {
-                            legacyAvailable = VaultStorage(context).hasLegacyItems()
-                            migrationMessage = "Migration complete: " + it.migrated + " migrated; " + it.remaining + " remaining."
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val storage = VaultStorage(context)
+                                val report = storage.migrateLegacyItems().getOrThrow()
+                                report to storage.hasLegacyItems()
+                            }
+                        }
+                        result.onSuccess { (report, hasLegacyItems) ->
+                            legacyAvailable = hasLegacyItems
+                            migrationMessage = "Migration complete: " + report.migrated + " migrated; " + report.remaining + " remaining."
                         }.onFailure { migrationMessage = it.message ?: "Migration failed; originals were preserved." }
                         migrationBusy = false
                     }
@@ -411,10 +419,14 @@ fun AkiFilesApp() {
                 TextButton(onClick = {
                     vaultDeleteTarget = null
                     scope.launch {
-                        val result = withContext(Dispatchers.IO) { VaultStorage(context).delete(itemId) }
-                        result.onSuccess {
-                            vaultItems = withContext(Dispatchers.IO) { VaultStorage(context).listItems() }
-                        }.onFailure {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val storage = VaultStorage(context)
+                                storage.delete(itemId).getOrThrow()
+                                storage.listItems()
+                            }
+                        }
+                        result.onSuccess { vaultItems = it }.onFailure {
                             vaultError = it.message ?: "The secure item could not be deleted. Unlock again if the session expired."
                         }
                     }
@@ -460,7 +472,8 @@ fun AkiFilesApp() {
                     }
                     DropdownMenu(expanded = storageMenu, onDismissRequest = { storageMenu = false }) {
                         storageRoots.forEachIndexed { index, uri ->
-                            val label = DocumentFile.fromTreeUri(context, uri)?.name ?: "Storage " + (index + 1)
+                            val label = runCatching { DocumentFile.fromTreeUri(context, uri)?.name }
+                                .getOrNull() ?: "Storage " + (index + 1)
                             DropdownMenuItem(
                                 text = { Text(label) },
                                 onClick = {
@@ -626,7 +639,11 @@ fun AkiFilesApp() {
                                         }
                                         selectedUris.clear()
                                         refreshKey++
-                                        vaultItems = withContext(Dispatchers.IO) { VaultStorage(context).listItems() }
+                                        val refreshedVault = withContext(Dispatchers.IO) {
+                                            runCatching { VaultStorage(context).listItems() }
+                                        }
+                                        refreshedVault.onSuccess { vaultItems = it }
+                                            .onFailure { vaultError = it.message ?: "The Secure Folder could not be refreshed." }
                                         android.widget.Toast.makeText(
                                             context,
                                             moved.toString() + " file(s) moved into Secure Folder; " + failures.toString() + " item(s) need attention.",
