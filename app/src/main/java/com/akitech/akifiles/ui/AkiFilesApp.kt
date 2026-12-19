@@ -970,12 +970,32 @@ private fun BrowserContent(groups: List<Pair<String, List<DocumentFile>>>, view:
 }
 @Composable
 private fun ScrollThumb(first: Int, total: Int, visible: Int) {
-    if (total > visible && visible > 0) androidx.compose.foundation.Canvas(Modifier.fillMaxHeight().width(5.dp).padding(vertical = 4.dp)) {
-        val thumb = (size.height * visible / total).coerceAtLeast(24.dp.toPx()).coerceAtMost(size.height)
-        val maxScroll = (total - visible).coerceAtLeast(1)
-        val top = (size.height - thumb) * first.coerceIn(0, maxScroll) / maxScroll
-        drawRoundRect(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.18f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
-        drawRoundRect(MaterialTheme.colorScheme.primary.copy(alpha = 0.82f), topLeft = androidx.compose.ui.geometry.Offset(0f, top), size = androidx.compose.ui.geometry.Size(size.width, thumb), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+    if (total > visible && visible > 0) {
+        // Resolve theme colors in composition; DrawScope is not a composable context.
+        val trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
+        val thumbColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
+        Box(Modifier.fillMaxSize()) {
+            androidx.compose.foundation.Canvas(
+                Modifier.align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(5.dp)
+                    .padding(vertical = 4.dp)
+            ) {
+                val thumb = (size.height * visible.toFloat() / total.toFloat())
+                    .coerceAtLeast(26.dp.toPx())
+                    .coerceAtMost(size.height)
+                val maxScroll = (total - visible).coerceAtLeast(1)
+                val top = (size.height - thumb) * first.coerceIn(0, maxScroll).toFloat() / maxScroll.toFloat()
+                val radius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+                drawRoundRect(trackColor, cornerRadius = radius)
+                drawRoundRect(
+                    thumbColor,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, top),
+                    size = androidx.compose.ui.geometry.Size(size.width, thumb),
+                    cornerRadius = radius
+                )
+            }
+        }
     }
 }
 
