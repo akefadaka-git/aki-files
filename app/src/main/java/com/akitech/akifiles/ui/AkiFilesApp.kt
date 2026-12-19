@@ -281,7 +281,9 @@ fun AkiFilesApp() {
             globalFiles = result.getOrNull()?.files.orEmpty()
             globalLoading = false
         }
-    }    LaunchedEffect(currentDocument?.uri, refreshKey) {
+    }
+
+    LaunchedEffect(currentDocument?.uri, refreshKey) {
         val folder = currentDocument
         if (folder == null) entries.clear() else {
             loading = true
