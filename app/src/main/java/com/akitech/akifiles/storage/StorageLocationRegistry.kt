@@ -191,7 +191,7 @@ object StorageStatisticsScanner {
             type.startsWith("audio/") || ext in setOf("mp3", "wav", "aac", "flac", "ogg", "m4a", "wma") -> StorageCategory.AUDIO
             ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2") -> StorageCategory.ARCHIVE
             ext == "apk" -> StorageCategory.APK
-            ext in setOf("docm", "pages", "numbers", "key") -> StorageCategory.OTHER_DOCUMENTS
+            ext in setOf("fdf", "docm", "pages", "numbers", "key") -> StorageCategory.OTHER_DOCUMENTS
             else -> StorageCategory.OTHER
         }
     }
