@@ -44,6 +44,7 @@ import com.akitech.akifiles.storage.StorageStatisticsScanner
 import com.akitech.akifiles.storage.StorageCategory
 import com.akitech.akifiles.storage.DiscoveredFile
 import com.akitech.akifiles.storage.GlobalFileDiscovery
+import com.akitech.akifiles.ui.storage.StorageScreenState
 import com.akitech.akifiles.vault.VaultBiometricAuthenticator
 import com.akitech.akifiles.vault.VaultKeyStore
 import com.akitech.akifiles.vault.VaultSession
@@ -79,12 +80,13 @@ private suspend fun <T> captureFailure(block: suspend () -> T): Result<T> =
 @Composable
 fun AkiFilesApp() {
     val context = LocalContext.current
+    val storageState = remember { StorageScreenState() }
     var storageLocations by remember { mutableStateOf(StorageLocationRegistry.discover(context)) }
     val initialStorageRoots = remember {
         storageLocations.filter { it.root != null && !it.needsUserGrant }.mapNotNull { it.rootUri }
     }
     var storageRoots by remember { mutableStateOf(initialStorageRoots) }
-    var rootUri by remember { mutableStateOf<Uri?>(null) }
+    var rootUri by storageState.rootUri
     var statsVisible by rememberSaveable { mutableStateOf(false) }
     var statsLoading by remember { mutableStateOf(false) }
     var storageStats by remember { mutableStateOf<StorageStatistics?>(null) }
@@ -99,13 +101,13 @@ fun AkiFilesApp() {
         refreshKey++
     }
     var storageMenu by remember { mutableStateOf(false) }
-    var currentDocument by remember { mutableStateOf<DocumentFile?>(null) }
-    var parents by remember { mutableStateOf(emptyList<DocumentFile>()) }
+    var currentDocument by storageState.currentDocument
+    var parents by storageState.parents
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val entries = remember { mutableStateListOf<DocumentFile>() }
-    val selectedUris = remember { mutableStateListOf<Uri>() }
+    val selectedUris = storageState.selectedUris
     val scope = rememberCoroutineScope()
 
     var viewMode by rememberSaveable { mutableStateOf(BrowserView.TILES.name) }
@@ -140,6 +142,7 @@ fun AkiFilesApp() {
     var renameValue by remember { mutableStateOf("") }
     var deleteDialog by remember { mutableStateOf(false) }
     var pendingMove by remember { mutableStateOf(false) }
+    var destinationBrowserVisible by remember { mutableStateOf(false) }
     var textViewer by remember { mutableStateOf<DocumentFile?>(null) }
     var pdfViewer by remember { mutableStateOf<DocumentFile?>(null) }
     var mediaViewer by remember { mutableStateOf<DocumentFile?>(null) }
@@ -162,7 +165,7 @@ fun AkiFilesApp() {
     val activeDestination = AppDestination.valueOf(activeDestinationName)
     val inStorage = activeDestination == AppDestination.STORAGE
     val backAction = resolveBackNavigationAction(
-        overlayOpen = deleteDialog || createDialog || renameTarget != null || propertiesTarget != null ||
+        overlayOpen = destinationBrowserVisible || deleteDialog || createDialog || renameTarget != null || propertiesTarget != null ||
             aboutDialog || migrationDialog || showVaultBrowser || vaultDeleteTarget != null ||
             textViewer != null || pdfViewer != null || mediaViewer != null || gallery.isNotEmpty(),
         selectionActive = inStorage && selectedUris.isNotEmpty(),
@@ -174,6 +177,7 @@ fun AkiFilesApp() {
     BackHandler(enabled = welcomeCompleted && (backAction != BackNavigationAction.EXIT_APP || activeDestination != AppDestination.DASHBOARD)) {
         when (backAction) {
             BackNavigationAction.DISMISS_OVERLAY -> when {
+                destinationBrowserVisible -> destinationBrowserVisible = false
                 gallery.isNotEmpty() -> gallery = emptyList()
                 mediaViewer != null -> mediaViewer = null
                 pdfViewer != null -> pdfViewer = null
@@ -288,14 +292,18 @@ fun AkiFilesApp() {
         }
     }
 
-    val destinationPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            val destination = DocumentFile.fromTreeUri(context, uri)
-            if (destination == null || !destination.isDirectory) {
-                android.widget.Toast.makeText(context, "The selected destination is unavailable.", android.widget.Toast.LENGTH_LONG).show()
-            } else {
+    if (destinationBrowserVisible) {
+        DestinationBrowserDialog(
+            locations = storageLocations,
+            initialLocationId = storageLocations.firstOrNull { it.rootUri == rootUri }?.id,
+            operationLabel = if (pendingMove) "Move" else "Copy",
+            selectedCount = selectedUris.size,
+            onDismiss = { destinationBrowserVisible = false },
+            onConfirm = { destination ->
+                destinationBrowserVisible = false
                 scope.launch {
                     var failures = 0
+                    var completed = 0
                     val sources = (entries + globalFiles.map { it.document })
                         .distinctBy { it.uri }
                         .filter { it.uri in selectedUris }
@@ -304,15 +312,20 @@ fun AkiFilesApp() {
                             if (pendingMove) DocumentOperations.move(context, source, destination)
                             else DocumentOperations.copy(context, source, destination)
                         }
-                        if (result.isFailure) failures++
+                        if (result.isSuccess) completed++ else failures++
                     }
                     selectedUris.clear()
                     refreshKey++
                     val action = if (pendingMove) "Move" else "Copy"
-                    android.widget.Toast.makeText(context, if (failures == 0) action + " completed." else action + " finished with " + failures.toString() + " failure(s).", android.widget.Toast.LENGTH_LONG).show()
+                    val message = if (failures == 0) {
+                        "$action completed for $completed item(s)."
+                    } else {
+                        "$action completed for $completed item(s); $failures item(s) failed. Originals are retained when verification or source deletion fails."
+                    }
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                 }
             }
-        }
+        )
     }
 
     LaunchedEffect(rootUri) {
@@ -623,8 +636,8 @@ fun AkiFilesApp() {
                     onToggleSelection = { uri -> if (uri in selectedUris) selectedUris.remove(uri) else selectedUris.add(uri) },
                     onBack = { globalDiscoveryVisible = false; selectedUris.clear() },
                     onRefresh = { refreshKey++ },
-                    onCopy = { pendingMove = false; destinationPicker.launch(null) },
-                    onMove = { pendingMove = true; destinationPicker.launch(null) },
+                    onCopy = { pendingMove = false; destinationBrowserVisible = true },
+                    onMove = { pendingMove = true; destinationBrowserVisible = true },
                     onOpen = { item -> openDocument(context, item.document) }
                 )
             } else if (rootUri == null) {
@@ -796,8 +809,8 @@ fun AkiFilesApp() {
                                 context.startActivity(Intent.createChooser(intent, "Share file"))
                             }.onFailure { android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show() }
                         }) { Text("Share") }
-                        TextButton(onClick = { pendingMove = false; destinationPicker.launch(null) }) { Text("Copy") }
-                        TextButton(onClick = { pendingMove = true; destinationPicker.launch(null) }) { Text("Move") }
+                        TextButton(onClick = { pendingMove = false; destinationBrowserVisible = true }) { Text("Copy") }
+                        TextButton(onClick = { pendingMove = true; destinationBrowserVisible = true }) { Text("Move") }
                         TextButton(
                             enabled = selected.isNotEmpty() && selected.none { it.isDirectory },
                             onClick = {
