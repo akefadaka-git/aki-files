@@ -3,6 +3,9 @@ package com.akitech.akifiles.ui
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -81,6 +84,11 @@ fun AkiFilesApp() {
     var statsLoading by remember { mutableStateOf(false) }
     var storageStats by remember { mutableStateOf<StorageStatistics?>(null) }
     var statsLocationName by remember { mutableStateOf("Internal shared storage") }
+    val allFilesAccessGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+    val allFilesAccessSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        storageLocations = StorageLocationRegistry.discover(context)
+        refreshKey++
+    }
     var storageMenu by remember { mutableStateOf(false) }
     var currentDocument by remember { mutableStateOf<DocumentFile?>(null) }
     var parents by remember { mutableStateOf(emptyList<DocumentFile>()) }
@@ -236,7 +244,7 @@ fun AkiFilesApp() {
         refreshKey++
     }
 
-    LaunchedEffect(statsVisible, rootUri, refreshKey) {
+    LaunchedEffect(statsVisible, rootUri, currentDocument?.uri, refreshKey) {
         if (statsVisible) {
             val root = currentDocument
             statsLocationName = storageLocations.firstOrNull { it.rootUri == rootUri }?.name
@@ -609,6 +617,15 @@ fun AkiFilesApp() {
                             statsVisible = true
                         },
                         onAddLocation = { folderPicker.launch(null) },
+                        onEnableFullAccess = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                }
+                            } else folderPicker.launch(null)
+                        },
+                        allFilesAccessGranted = allFilesAccessGranted,
                         onRefresh = { storageLocations = StorageLocationRegistry.discover(context) }
                     )
                 }
@@ -902,6 +919,8 @@ private fun StorageHomePanel(
     onOpen: (StorageLocation) -> Unit,
     onAnalyze: (StorageLocation) -> Unit,
     onAddLocation: () -> Unit,
+    onEnableFullAccess: () -> Unit,
+    allFilesAccessGranted: Boolean,
     onRefresh: () -> Unit
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -915,6 +934,10 @@ private fun StorageHomePanel(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onAddLocation, modifier = Modifier.weight(1f)) { Text("＋ Add location") }
+            if (!allFilesAccessGranted) Button(onClick = onEnableFullAccess, modifier = Modifier.weight(1f)) { Text("Enable full access") }
+        }
+        if (!allFilesAccessGranted) {
+            Text("Full-device shared-storage browsing requires Android's special all-files access. Android still protects app-private and restricted system directories.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (locations.isEmpty()) {
             EmptyState("No storage locations found", "Android has not exposed a shared-storage volume yet. You can add a folder or provider location.", "Add location", onAddLocation)
