@@ -577,7 +577,21 @@ fun AkiFilesApp() {
             onDismissRequest = { propertiesTarget = null },
             title = { Text("Properties") },
             text = {
-                Co    AppShell(
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    PropertyLine("Name", item.name ?: "Unknown")
+                    PropertyLine("Kind", if (item.isDirectory) "Folder" else fileType(item))
+                    PropertyLine("MIME", item.type ?: "Not provided")
+                    PropertyLine("Size", if (item.isDirectory) "Provider-dependent" else formatSize(item.length()))
+                    PropertyLine("Modified", if (item.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.lastModified())) else "Not provided")
+                    PropertyLine("Location", item.uri.toString())
+                    PropertyLine("Readable / writable", item.canRead().toString() + " / " + item.canWrite().toString())
+                }
+            },
+            confirmButton = { TextButton(onClick = { propertiesTarget = null }) { Text("Close") } }
+        )
+    }
+
+    AppShell(
         destination = activeDestination,
         onDestinationSelected = { destination ->
             activeDestinationName = destination.name
