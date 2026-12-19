@@ -43,7 +43,7 @@ object StorageLocationRegistry {
                 mounted = Environment.getExternalStorageState(internal) == Environment.MEDIA_MOUNTED,
                 totalBytes = stats?.totalBytes,
                 freeBytes = stats?.availableBytes,
-                needsUserGrant = !root.canRead(),
+                needsUserGrant = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) || !root.canRead(),
                 description = "Device shared files"
             )
         }
@@ -71,7 +71,7 @@ object StorageLocationRegistry {
                     mounted = mounted,
                     totalBytes = stats?.totalBytes,
                     freeBytes = stats?.availableBytes,
-                    needsUserGrant = mounted && !root.canRead(),
+                    needsUserGrant = mounted && ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) || !root.canRead()),
                     description = if (volume.isRemovable) "Removable storage" else "External shared storage"
                 )
             }
