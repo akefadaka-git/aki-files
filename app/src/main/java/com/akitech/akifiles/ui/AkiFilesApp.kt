@@ -39,6 +39,8 @@ import com.akitech.akifiles.storage.StorageLocationRegistry
 import com.akitech.akifiles.storage.StorageStatistics
 import com.akitech.akifiles.storage.StorageStatisticsScanner
 import com.akitech.akifiles.storage.StorageCategory
+import com.akitech.akifiles.storage.DiscoveredFile
+import com.akitech.akifiles.storage.GlobalFileDiscovery
 import com.akitech.akifiles.vault.VaultBiometricAuthenticator
 import com.akitech.akifiles.vault.VaultKeyStore
 import com.akitech.akifiles.vault.VaultSession
@@ -84,6 +86,9 @@ fun AkiFilesApp() {
     var statsLoading by remember { mutableStateOf(false) }
     var storageStats by remember { mutableStateOf<StorageStatistics?>(null) }
     var statsLocationName by remember { mutableStateOf("Internal shared storage") }
+    var globalDiscoveryVisible by rememberSaveable { mutableStateOf(false) }
+    var globalLoading by remember { mutableStateOf(false) }
+    var globalFiles by remember { mutableStateOf(emptyList<DiscoveredFile>()) }
     val allFilesAccessGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
     val allFilesAccessSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         storageLocations = StorageLocationRegistry.discover(context)
@@ -260,7 +265,16 @@ fun AkiFilesApp() {
             }
         }
     }
-    LaunchedEffect(currentDocument?.uri, refreshKey) {
+
+
+    LaunchedEffect(globalDiscoveryVisible, storageLocations, refreshKey) {
+        if (globalDiscoveryVisible) {
+            globalLoading = true
+            val result = withContext(Dispatchers.IO) { runCatching { GlobalFileDiscovery.scan(storageLocations) } }
+            globalFiles = result.getOrNull()?.files.orEmpty()
+            globalLoading = false
+        }
+    }    LaunchedEffect(currentDocument?.uri, refreshKey) {
         val folder = currentDocument
         if (folder == null) entries.clear() else {
             loading = true
@@ -582,7 +596,19 @@ fun AkiFilesApp() {
                 }
             }
 
-            if (rootUri == null) {
+            if (globalDiscoveryVisible) {
+                GlobalDiscoveryPanel(
+                    files = globalFiles,
+                    loading = globalLoading,
+                    selectedUris = selectedUris,
+                    onToggleSelection = { uri -> if (uri in selectedUris) selectedUris.remove(uri) else selectedUris.add(uri) },
+                    onBack = { globalDiscoveryVisible = false; selectedUris.clear() },
+                    onRefresh = { refreshKey++ },
+                    onCopy = { pendingMove = false; destinationPicker.launch(null) },
+                    onMove = { pendingMove = true; destinationPicker.launch(null) },
+                    onOpen = { item -> openDocument(context, item.document) }
+                )
+            } else if (rootUri == null) {
                 if (statsVisible) {
                     StorageStatisticsPanel(
                         locationName = statsLocationName,
@@ -617,6 +643,7 @@ fun AkiFilesApp() {
                             statsVisible = true
                         },
                         onAddLocation = { folderPicker.launch(null) },
+                        onGlobalDiscovery = { selectedUris.clear(); globalDiscoveryVisible = true },
                         onEnableFullAccess = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
@@ -726,7 +753,7 @@ fun AkiFilesApp() {
                                 if (!vaultUnlocked) {
                                     vaultError = "Unlock Secure Folder before moving files into it."
                                 } else {
-                                    val sources = selected.toList()
+                                    val sources = (entries + globalFiles.map { it.document }).distinctBy { it.uri }.filter { it.uri in selectedUris }
                                     scope.launch {
                                         var moved = 0
                                         var failures = 0
@@ -914,11 +941,101 @@ private fun WelcomePanel(onChoose: () -> Unit) {
 }
  
 @Composable
+private fun GlobalDiscoveryPanel(
+    files: List<DiscoveredFile>,
+    loading: Boolean,
+    selectedUris: List<Uri>,
+    onToggleSelection: (Uri) -> Unit,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onCopy: () -> Unit,
+    onMove: () -> Unit,
+    onOpen: (DiscoveredFile) -> Unit
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf("ALL") }
+    var mode by rememberSaveable { mutableStateOf("ALL") }
+    var categoryMenu by remember { mutableStateOf(false) }
+    val recentCutoff = System.currentTimeMillis() - 30L * 24L * 60L * 60L * 1000L
+    val filtered = files.asSequence()
+        .filter { it.document.name.orEmpty().contains(query, ignoreCase = true) }
+        .filter { category == "ALL" || it.category.name == category }
+        .filter { when (mode) {
+            "RECENT" -> it.modifiedAt >= recentCutoff
+            "LARGE" -> it.sizeBytes >= 100L * 1024L * 1024L
+            else -> true
+        } }
+        .let { sequence -> if (mode == "LARGE") sequence.sortedByDescending { it.sizeBytes } else sequence.sortedByDescending { it.modifiedAt } }
+        .toList()
+    val selected = files.filter { it.document.uri in selectedUris }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("‹ Storage Home") }
+            Column(Modifier.weight(1f)) {
+                Text("GLOBAL DISCOVERY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text("All accessible files", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = onRefresh) { Text("Scan again") }
+        }
+        Text("Search spans every indexed location that AKI FILES can currently access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search all storage locations") })
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf("ALL" to "All", "RECENT" to "Recent", "LARGE" to "Large (100 MB+)").forEach { (key, label) ->
+                FilterChip(selected = mode == key, onClick = { mode = key }, label = { Text(label) })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                TextButton(onClick = { categoryMenu = true }) { Text("Type: " + if (category == "ALL") "All" else StorageCategory.valueOf(category).label) }
+                DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
+                    DropdownMenuItem(text = { Text("All file types") }, onClick = { category = "ALL"; categoryMenu = false })
+                    StorageCategory.values().forEach { item ->
+                        DropdownMenuItem(text = { Text(item.label) }, onClick = { category = item.name; categoryMenu = false })
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(filtered.size.toString() + " result(s)", style = MaterialTheme.typography.labelSmall)
+        }
+        if (selected.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(selected.size.toString() + " selected", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                TextButton(onClick = onCopy) { Text("Copy to…") }
+                TextButton(onClick = onMove) { Text("Move to…") }
+                TextButton(onClick = { selected.forEach { onToggleSelection(it.document.uri) } }) { Text("Clear") }
+            }
+        }
+        when {
+            loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            files.isEmpty() -> EmptyState("No accessible files indexed", "Grant storage access or add a location, then scan again.", "Scan again", onRefresh)
+            filtered.isEmpty() -> EmptyState("No matching files", "Change the search text or file-type filter.", "Clear filters") { query = ""; category = "ALL"; mode = "ALL" }
+            else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+                items(filtered, key = { it.document.uri.toString() }) { item ->
+                    val isSelected = item.document.uri in selectedUris
+                    Card {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection(item.document.uri) })
+                            Column(Modifier.weight(1f).combinedClickable(onClick = { onOpen(item) }, onLongClick = { onToggleSelection(item.document.uri) }).padding(vertical = 5.dp)) {
+                                Text(item.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                                Text(item.locationName + " · " + item.category.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatSize(item.sizeBytes) + " · " + if (item.modifiedAt > 0L) java.text.DateFormat.getDateInstance().format(java.util.Date(item.modifiedAt)) else "Date unknown",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StorageHomePanel(
     locations: List<StorageLocation>,
     onOpen: (StorageLocation) -> Unit,
     onAnalyze: (StorageLocation) -> Unit,
     onAddLocation: () -> Unit,
+    onGlobalDiscovery: () -> Unit,
     onEnableFullAccess: () -> Unit,
     allFilesAccessGranted: Boolean,
     onRefresh: () -> Unit
@@ -934,6 +1051,7 @@ private fun StorageHomePanel(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onAddLocation, modifier = Modifier.weight(1f)) { Text("＋ Add location") }
+            OutlinedButton(onClick = onGlobalDiscovery, modifier = Modifier.weight(1f)) { Text("Discover files") }
             if (!allFilesAccessGranted) Button(onClick = onEnableFullAccess, modifier = Modifier.weight(1f)) { Text("Enable full access") }
         }
         if (!allFilesAccessGranted) {
