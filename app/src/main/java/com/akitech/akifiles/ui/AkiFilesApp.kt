@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -90,6 +92,7 @@ fun AkiFilesApp() {
     var globalLoading by remember { mutableStateOf(false) }
     var globalFiles by remember { mutableStateOf(emptyList<DiscoveredFile>()) }
     val allFilesAccessGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+    var refreshKey by remember { mutableIntStateOf(0) }
     val allFilesAccessSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         storageLocations = StorageLocationRegistry.discover(context)
         refreshKey++
@@ -98,7 +101,6 @@ fun AkiFilesApp() {
     var currentDocument by remember { mutableStateOf<DocumentFile?>(null) }
     var parents by remember { mutableStateOf(emptyList<DocumentFile>()) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var refreshKey by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val entries = remember { mutableStateListOf<DocumentFile>() }
@@ -228,9 +230,14 @@ fun AkiFilesApp() {
             } else {
                 scope.launch {
                     var failures = 0
-                    entries.filter { it.uri in selectedUris }.forEach { source ->
-                        val result = if (pendingMove) DocumentOperations.move(context, source, destination)
+                    val sources = (entries + globalFiles.map { it.document })
+                        .distinctBy { it.uri }
+                        .filter { it.uri in selectedUris }
+                    sources.forEach { source ->
+                        val result = withContext(Dispatchers.IO) {
+                            if (pendingMove) DocumentOperations.move(context, source, destination)
                             else DocumentOperations.copy(context, source, destination)
+                        }
                         if (result.isFailure) failures++
                     }
                     selectedUris.clear()
@@ -526,8 +533,17 @@ fun AkiFilesApp() {
                 }
                 TextButton(onClick = { aboutDialog = true }) { Text("About") }
                 Box {
-                    TextButton(onClick = { rootUri = null; statsVisible = false; storageLocations = StorageLocationRegistry.discover(context) }) { Text("Storage Home") }
-                    TextButton(onClick = { statsVisible = true }) { Text("Statistics") }
+                    TextButton(onClick = { rootUri = null; statsVisible = false; globalDiscoveryVisible = false; storageLocations = StorageLocationRegistry.discover(context) }) { Text("Storage Home") }
+                TextButton(onClick = {
+                    val primary = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }
+                    if (primary?.rootUri != null) {
+                        rootUri = primary.rootUri
+                        statsLocationName = primary.name
+                        statsVisible = true
+                    }
+                }) { Text("Statistics") }
+                Box {
+                    TextButton(onClick = { storageMenu = true }) { Text("Locations") }
                     DropdownMenu(expanded = storageMenu, onDismissRequest = { storageMenu = false }) {
                         storageLocations.forEach { location ->
                             DropdownMenuItem(
@@ -535,8 +551,15 @@ fun AkiFilesApp() {
                                 onClick = {
                                     storageMenu = false
                                     if (location.needsUserGrant || location.rootUri == null) {
-                                        errorMessage = "Select the root of " + location.name + " in Android's storage picker to grant access."
-                                        folderPicker.launch(null)
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                                            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                            runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                                runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                            }
+                                        } else {
+                                            errorMessage = "Select the root of " + location.name + " in Android's storage picker to grant access."
+                                            folderPicker.launch(null)
+                                        }
                                     } else {
                                         rootUri = location.rootUri
                                         statsVisible = false
@@ -620,7 +643,13 @@ fun AkiFilesApp() {
                         onOpenLocation = { location ->
                             if (location.root != null && !location.needsUserGrant) {
                                 rootUri = location.rootUri
+                                statsLocationName = location.name
                                 statsVisible = false
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                }
                             } else {
                                 errorMessage = "Choose the root of " + location.name + " using Android's storage picker."
                                 folderPicker.launch(null)
@@ -632,7 +661,12 @@ fun AkiFilesApp() {
                         locations = storageLocations,
                         onOpen = { location ->
                             if (location.root != null && !location.needsUserGrant) rootUri = location.rootUri
-                            else {
+                            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                }
+                            } else {
                                 errorMessage = "Choose the root of " + location.name + " using Android's storage picker."
                                 folderPicker.launch(null)
                             }
@@ -683,6 +717,22 @@ fun AkiFilesApp() {
                         searchQuery = ""
                     }) { Text("Up") }
                     TextButton(onClick = { refreshKey++ }) { Text("↻ Refresh") }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { currentDocument = parents.firstOrNull(); parents = emptyList(); searchQuery = "" }, enabled = parents.isNotEmpty()) {
+                        Text(storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "Root")
+                    }
+                    parents.forEachIndexed { index, folder ->
+                        Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = {
+                            currentDocument = folder
+                            parents = parents.take(index)
+                            searchQuery = ""
+                            selectedUris.clear()
+                        }) { Text(folder.name ?: "Folder") }
+                    }
+                    if (parents.isNotEmpty()) Text("›")
+                    Text(currentDocument?.name ?: "Root", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedTextField(
                     value = searchQuery, onValueChange = { searchQuery = it }, modifier = Modifier.fillMaxWidth(),
