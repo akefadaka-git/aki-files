@@ -136,11 +136,13 @@ internal fun AppWelcomeScreen(onContinue: () -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            val primary = MaterialTheme.colorScheme.primary
+            val secondary = MaterialTheme.colorScheme.secondary
             Canvas(Modifier.size(184.dp)) {
-                drawCircle(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), radius = size.minDimension * 0.48f)
-                drawCircle(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), radius = size.minDimension * 0.31f,
+                drawCircle(primary.copy(alpha = 0.10f), radius = size.minDimension * 0.48f)
+                drawCircle(primary.copy(alpha = 0.18f), radius = size.minDimension * 0.31f,
                     center = Offset(size.width * 0.38f, size.height * 0.40f))
-                drawCircle(MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f), radius = size.minDimension * 0.15f,
+                drawCircle(secondary.copy(alpha = 0.25f), radius = size.minDimension * 0.15f,
                     center = Offset(size.width * 0.66f, size.height * 0.64f))
             }
             Spacer(Modifier.height(22.dp))
