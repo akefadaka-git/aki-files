@@ -159,7 +159,7 @@ object StorageStatisticsScanner {
                     files++
                     val size = runCatching { item.length().coerceAtLeast(0L) }.getOrDefault(0L)
                     bytes += size
-                    val category = classify(item.name.orEmpty(), item.type.orEmpty())
+                    val category = classifyFile(item.name.orEmpty(), item.type.orEmpty())
                     counts[category] = (counts[category] ?: 0L) + 1
                     sizes[category] = (sizes[category] ?: 0L) + size
                 }
@@ -177,7 +177,7 @@ object StorageStatisticsScanner {
         )
     }
 
-    private fun classify(name: String, mime: String): StorageCategory {
+    fun classifyFile(name: String, mime: String): StorageCategory {
         val ext = name.substringAfterLast('.', "").lowercase()
         val type = mime.lowercase()
         return when {
