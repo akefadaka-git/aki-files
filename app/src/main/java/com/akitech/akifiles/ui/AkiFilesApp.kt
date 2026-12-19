@@ -528,55 +528,77 @@ fun AkiFilesApp() {
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(AppIdentity.NAME, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                    Text("INTELLIGENT FILE SPACE  •  PRIVATE BY DESIGN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        AppIdentity.NAME,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        "INTELLIGENT FILE SPACE  •  PRIVATE BY DESIGN",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                TextButton(onClick = { aboutDialog = true }) { Text("About") }
-                Box {
-                    TextButton(onClick = { rootUri = null; statsVisible = false; globalDiscoveryVisible = false; storageLocations = StorageLocationRegistry.discover(context) }) { Text("Storage Home") }
-                TextButton(onClick = {
-                    val primary = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }
-                    if (primary?.rootUri != null) {
-                        rootUri = primary.rootUri
-                        statsLocationName = primary.name
-                        statsVisible = true
-                    }
-                }) { Text("Statistics") }
-                Box {
-                    TextButton(onClick = { storageMenu = true }) { Text("Locations") }
-                    DropdownMenu(expanded = storageMenu, onDismissRequest = { storageMenu = false }) {
-                        storageLocations.forEach { location ->
-                            DropdownMenuItem(
-                                text = { Text(location.name + if (location.needsUserGrant) " · Access required" else "") },
-                                onClick = {
-                                    storageMenu = false
-                                    if (location.needsUserGrant || location.rootUri == null) {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
-                                            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
-                                            runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
-                                                runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { aboutDialog = true }) { Text("About", maxLines = 1) }
+                    TextButton(onClick = {
+                        rootUri = null
+                        statsVisible = false
+                        globalDiscoveryVisible = false
+                        storageLocations = StorageLocationRegistry.discover(context)
+                    }) { Text("Storage Home", maxLines = 1) }
+                    TextButton(onClick = {
+                        val primary = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }
+                        if (primary?.rootUri != null) {
+                            rootUri = primary.rootUri
+                            statsLocationName = primary.name
+                            statsVisible = true
+                        }
+                    }) { Text("Statistics", maxLines = 1) }
+                    Box {
+                        TextButton(onClick = { storageMenu = true }) { Text("Locations", maxLines = 1) }
+                        DropdownMenu(expanded = storageMenu, onDismissRequest = { storageMenu = false }) {
+                            storageLocations.forEach { location ->
+                                DropdownMenuItem(
+                                    text = { Text(location.name + if (location.needsUserGrant) " · Access required" else "") },
+                                    onClick = {
+                                        storageMenu = false
+                                        if (location.needsUserGrant || location.rootUri == null) {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                                }
+                                            } else {
+                                                errorMessage = "Select the root of " + location.name + " in Android's storage picker to grant access."
+                                                folderPicker.launch(null)
                                             }
                                         } else {
-                                            errorMessage = "Select the root of " + location.name + " in Android's storage picker to grant access."
-                                            folderPicker.launch(null)
+                                            rootUri = location.rootUri
+                                            statsVisible = false
+                                            searchQuery = ""
+                                            selectedUris.clear()
+                                            parents = emptyList()
                                         }
-                                    } else {
-                                        rootUri = location.rootUri
-                                        statsVisible = false
-                                        searchQuery = ""
-                                        selectedUris.clear()
-                                        parents = emptyList()
                                     }
-                                }
+                                )
+                            }
+                            Divider()
+                            DropdownMenuItem(
+                                text = { Text("＋ Add folder / provider location") },
+                                onClick = { storageMenu = false; folderPicker.launch(null) }
                             )
                         }
-                        Divider()
-                        DropdownMenuItem(
-                            text = { Text("＋ Add folder / provider location") },
-                            onClick = { storageMenu = false; folderPicker.launch(null) }
-                        )
                     }
                 }
             }
