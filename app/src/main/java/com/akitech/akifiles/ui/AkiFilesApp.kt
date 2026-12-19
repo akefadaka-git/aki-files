@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -147,6 +148,55 @@ fun AkiFilesApp() {
     var showVaultBrowser by remember { mutableStateOf(false) }
     var vaultDeleteTarget by remember { mutableStateOf<String?>(null) }
     var vaultExportTarget by remember { mutableStateOf<String?>(null) }
+
+    val backAction = resolveBackNavigationAction(
+        overlayOpen = deleteDialog || createDialog || renameTarget != null || propertiesTarget != null ||
+            aboutDialog || migrationDialog || showVaultBrowser || vaultDeleteTarget != null ||
+            textViewer != null || pdfViewer != null || mediaViewer != null || gallery.isNotEmpty(),
+        selectionActive = selectedUris.isNotEmpty(),
+        globalDiscoveryVisible = globalDiscoveryVisible,
+        statisticsVisible = statsVisible,
+        hasParentFolder = parents.isNotEmpty(),
+        storageRootOpen = rootUri != null
+    )
+    BackHandler(enabled = !splashVisible && backAction != BackNavigationAction.EXIT_APP) {
+        when (backAction) {
+            BackNavigationAction.DISMISS_OVERLAY -> when {
+                gallery.isNotEmpty() -> gallery = emptyList()
+                mediaViewer != null -> mediaViewer = null
+                pdfViewer != null -> pdfViewer = null
+                textViewer != null -> textViewer = null
+                vaultDeleteTarget != null -> vaultDeleteTarget = null
+                showVaultBrowser -> showVaultBrowser = false
+                migrationDialog -> migrationDialog = false
+                aboutDialog -> aboutDialog = false
+                propertiesTarget != null -> propertiesTarget = null
+                renameTarget != null -> renameTarget = null
+                createDialog -> createDialog = false
+                deleteDialog -> deleteDialog = false
+            }
+            BackNavigationAction.CLEAR_SELECTION -> selectedUris.clear()
+            BackNavigationAction.EXIT_GLOBAL_DISCOVERY -> {
+                globalDiscoveryVisible = false
+                selectedUris.clear()
+            }
+            BackNavigationAction.EXIT_STATISTICS -> statsVisible = false
+            BackNavigationAction.NAVIGATE_UP -> {
+                currentDocument = parents.last()
+                parents = parents.dropLast(1)
+                searchQuery = ""
+                selectedUris.clear()
+            }
+            BackNavigationAction.RETURN_TO_STORAGE_HOME -> {
+                rootUri = null
+                statsVisible = false
+                globalDiscoveryVisible = false
+                searchQuery = ""
+                selectedUris.clear()
+            }
+            BackNavigationAction.EXIT_APP -> Unit
+        }
+    }
 
     LaunchedEffect(vaultUnlockCounter) {
         if (vaultUnlockCounter > 0) {
@@ -805,8 +855,13 @@ fun AkiFilesApp() {
                 }
 
                 if (selected.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
                         Text(selected.size.toString() + " selected", style = MaterialTheme.typography.labelSmall)
+                        TextButton(onClick = { selectedUris.clear() }) { Text("× Cancel") }
                         TextButton(enabled = selected.size == 1 && !selected.single().isDirectory, onClick = {
                             val item = selected.single()
                             runCatching {
@@ -935,7 +990,7 @@ private fun BrowserContent(
                     Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
                 gridItems(group.second, key = { it.uri.toString() }) { doc ->
-                    FileTile(doc, selectedUris.contains(doc.uri), scale, onSelect, onOpen, onProperties)
+                    FileTile(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, onSelect, onOpen, onProperties)
                 }
             }
         }
@@ -945,9 +1000,9 @@ private fun BrowserContent(
                 item { Text(group.first, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
                 items(group.second, key = { it.uri.toString() }) { doc ->
                     when (view) {
-                        BrowserView.LIST -> FileRow(doc, selectedUris.contains(doc.uri), scale, false, onSelect, onOpen, onProperties)
-                        BrowserView.DETAILS -> FileRow(doc, selectedUris.contains(doc.uri), scale, true, onSelect, onOpen, onProperties)
-                        BrowserView.CONTENT -> FileContentCard(doc, selectedUris.contains(doc.uri), onSelect, onOpen, onProperties)
+                        BrowserView.LIST -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, false, onSelect, onOpen, onProperties)
+                        BrowserView.DETAILS -> FileRow(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), scale, true, onSelect, onOpen, onProperties)
+                        BrowserView.CONTENT -> FileContentCard(doc, selectedUris.contains(doc.uri), selectedUris.isNotEmpty(), onSelect, onOpen, onProperties)
                         BrowserView.TILES -> Unit
                     }
                 }
@@ -958,9 +1013,14 @@ private fun BrowserContent(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileTile(doc: DocumentFile, selected: Boolean, scale: ItemScale, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
+private fun FileTile(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, scale: ItemScale, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(17.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)) {
         Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (selectionMode) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
+                }
+            }
             Text(fileIcon(doc), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.headlineSmall; ItemScale.LARGE -> MaterialTheme.typography.headlineMedium; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.displaySmall }, modifier = Modifier.padding(vertical = 5.dp))
             Text(doc.name ?: "Unnamed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(if (doc.isDirectory) "Folder" else formatSize(doc.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -971,7 +1031,7 @@ private fun FileTile(doc: DocumentFile, selected: Boolean, scale: ItemScale, onS
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileRow(doc: DocumentFile, selected: Boolean, scale: ItemScale, details: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
+private fun FileRow(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, scale: ItemScale, details: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = if (scale == ItemScale.SMALL) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(fileIcon(doc), modifier = Modifier.size((scale.iconSize + 8).dp), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.titleLarge; ItemScale.LARGE -> MaterialTheme.typography.headlineSmall; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.headlineMedium })
@@ -980,6 +1040,7 @@ private fun FileRow(doc: DocumentFile, selected: Boolean, scale: ItemScale, deta
                 Text(if (doc.isDirectory) "Folder" else fileType(doc) + "  •  " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (details) Text("Modified: " + if (doc.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(doc.lastModified())) else "Unknown", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (selectionMode) Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
             TextButton(onClick = { onProperties(doc) }) { Text("⋮") }
         }
     }
@@ -987,7 +1048,7 @@ private fun FileRow(doc: DocumentFile, selected: Boolean, scale: ItemScale, deta
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileContentCard(doc: DocumentFile, selected: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
+private fun FileContentCard(doc: DocumentFile, selected: Boolean, selectionMode: Boolean, onSelect: (DocumentFile) -> Unit, onOpen: (DocumentFile) -> Unit, onProperties: (DocumentFile) -> Unit) {
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { onSelect(doc) }), shape = RoundedCornerShape(18.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(fileIcon(doc), style = MaterialTheme.typography.displaySmall)
@@ -996,6 +1057,7 @@ private fun FileContentCard(doc: DocumentFile, selected: Boolean, onSelect: (Doc
                 Text(if (doc.isDirectory) "Folder" else fileType(doc) + " • " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Tap to open  •  Long press to select", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
+            if (selectionMode) Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
             TextButton(onClick = { onProperties(doc) }) { Text("Info") }
         }
     }
