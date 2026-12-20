@@ -77,19 +77,22 @@ fun FileThumbnail(
                             ?: return@withContext null
                         descriptor.use { parcelFile ->
                             PdfRenderer(parcelFile).use { renderer ->
-                                if (renderer.pageCount <= 0) return@use null
-                                renderer.openPage(0).use { page ->
-                                    val scale = minOf(
-                                        THUMBNAIL_MAX_EDGE.toFloat() / page.width,
-                                        THUMBNAIL_MAX_EDGE.toFloat() / page.height,
-                                        1f
-                                    )
-                                    val width = (page.width * scale).toInt().coerceAtLeast(1)
-                                    val height = (page.height * scale).toInt().coerceAtLeast(1)
-                                    val pageBitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                                    pageBitmap.eraseColor(Color.WHITE)
-                                    page.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                    pageBitmap
+                                if (renderer.pageCount <= 0) {
+                                    null
+                                } else {
+                                    renderer.openPage(0).use { page ->
+                                        val scale = minOf(
+                                            THUMBNAIL_MAX_EDGE.toFloat() / page.width,
+                                            THUMBNAIL_MAX_EDGE.toFloat() / page.height,
+                                            1f
+                                        )
+                                        val width = (page.width * scale).toInt().coerceAtLeast(1)
+                                        val height = (page.height * scale).toInt().coerceAtLeast(1)
+                                        val pageBitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                                        pageBitmap.eraseColor(Color.WHITE)
+                                        page.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        pageBitmap
+                                    }
                                 }
                             }
                         }

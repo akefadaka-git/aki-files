@@ -214,6 +214,7 @@ private fun replaceTextDocumentSafely(
     val temporary = parent.createFile(mimeType, tempName)
         ?: throw IOException("The storage provider could not create a safe temporary file.")
     var originalRenamed = false
+    var replacementInstalled = false
     try {
         val output = context.contentResolver.openOutputStream(temporary.uri, "wt")
             ?: throw IOException("The storage provider could not write the temporary file.")
@@ -249,6 +250,7 @@ private fun replaceTextDocumentSafely(
             throw IOException("Replacement failed; the original file has been restored.")
         }
         originalRenamed = false
+        replacementInstalled = true
         val backup = parent.findFile(backupName)
         val backupRetained = backup != null && !backup.delete()
         return backupRetained
@@ -263,6 +265,6 @@ private fun replaceTextDocumentSafely(
         }
         throw exception
     } finally {
-        if (!originalRenamed) temporary.delete()
+        if (!replacementInstalled) temporary.delete()
     }
 }
