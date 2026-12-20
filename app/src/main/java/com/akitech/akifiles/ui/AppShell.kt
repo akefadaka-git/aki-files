@@ -70,6 +70,7 @@ internal enum class AppDestination(val title: String, val description: String, v
 internal fun AppShell(
     destination: AppDestination,
     onDestinationSelected: (AppDestination) -> Unit,
+    storageHeader: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
@@ -107,21 +108,24 @@ internal fun AppShell(
     ) {
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(if (destination == AppDestination.SETTINGS) "Settings" else destination.title,
-                                style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(destination.description, style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Column {
+                    TopAppBar(
+                        title = {
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(if (destination == AppDestination.SETTINGS) "Settings" else destination.title,
+                                    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(destination.description, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            }
+                        },
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Outlined.Menu, contentDescription = "Open navigation")
+                            }
                         }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Outlined.Menu, contentDescription = "Open navigation")
-                        }
-                    }
-                )
+                    )
+                    if (destination == AppDestination.STORAGE) storageHeader?.invoke()
+                }
             },
             bottomBar = {
                 Text("AKI FILES  ·  LOCAL-FIRST", Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
