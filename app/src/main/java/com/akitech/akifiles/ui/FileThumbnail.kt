@@ -3,6 +3,10 @@ package com.akitech.akifiles.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.core.graphics.createBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -48,7 +52,7 @@ fun FileThumbnail(
     LaunchedEffect(document.uri) {
         bitmap = null
         val route = FileOpenRouter.resolve(document.type, document.name)
-        if (route.viewer !in setOf(BuiltInViewer.IMAGE, BuiltInViewer.VIDEO, BuiltInViewer.AUDIO)) return@LaunchedEffect
+        if (route.viewer !in setOf(BuiltInViewer.IMAGE, BuiltInViewer.VIDEO, BuiltInViewer.AUDIO, BuiltInViewer.PDF)) return@LaunchedEffect
         try {
             bitmap = withContext(Dispatchers.IO) {
                 when (route.viewer) {
@@ -66,6 +70,28 @@ fun FileThumbnail(
                         val options = BitmapFactory.Options().apply { inSampleSize = sample }
                         context.contentResolver.openInputStream(document.uri)?.use {
                             BitmapFactory.decodeStream(it, null, options)
+                        }
+                    }
+                    BuiltInViewer.PDF -> {
+                        val descriptor = context.contentResolver.openFileDescriptor(document.uri, "r")
+                            ?: return@withContext null
+                        descriptor.use { parcelFile ->
+                            PdfRenderer(parcelFile).use { renderer ->
+                                if (renderer.pageCount <= 0) return@use null
+                                renderer.openPage(0).use { page ->
+                                    val scale = minOf(
+                                        THUMBNAIL_MAX_EDGE.toFloat() / page.width,
+                                        THUMBNAIL_MAX_EDGE.toFloat() / page.height,
+                                        1f
+                                    )
+                                    val width = (page.width * scale).toInt().coerceAtLeast(1)
+                                    val height = (page.height * scale).toInt().coerceAtLeast(1)
+                                    val pageBitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                                    pageBitmap.eraseColor(Color.WHITE)
+                                    page.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    pageBitmap
+                                }
+                            }
                         }
                     }
                     BuiltInViewer.VIDEO, BuiltInViewer.AUDIO -> {

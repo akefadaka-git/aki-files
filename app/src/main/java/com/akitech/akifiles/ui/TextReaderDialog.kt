@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.documentfile.provider.DocumentFile
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,6 +50,7 @@ fun TextReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
     var content by remember(document.uri) { mutableStateOf<String?>(null) }
     var error by remember(document.uri) { mutableStateOf<String?>(null) }
     var saveError by remember(document.uri) { mutableStateOf<String?>(null) }
+    var saveNotice by remember(document.uri) { mutableStateOf<String?>(null) }
     var editing by remember(document.uri) { mutableStateOf(false) }
     var saving by remember(document.uri) { mutableStateOf(false) }
     var truncated by remember(document.uri) { mutableStateOf(false) }
@@ -105,6 +106,7 @@ fun TextReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
                             content = original
                             editing = false
                             saveError = null
+                            saveNotice = null
                         }, enabled = !saving) { Text("Discard") }
                     } else if (!truncated && content != null) {
                         TextButton(onClick = { editing = true; saveError = null }) { Text("Edit") }
@@ -136,6 +138,7 @@ fun TextReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
                     }
                 }
                 saveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                saveNotice?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
                 if (editing) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
                         TextButton(onClick = {
@@ -147,24 +150,13 @@ fun TextReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
                                     runCatching {
                                         val bytes = updated.toByteArray(StandardCharsets.UTF_8)
                                         require(bytes.size <= MAX_TEXT_EDIT_BYTES) { "Edited text exceeds the 1 MiB safety limit." }
-                                        val output = context.contentResolver.openOutputStream(document.uri, "wt")
-                                            ?: throw IOException("The provider does not allow this file to be edited.")
-                                        try {
-                                            output.use { it.write(bytes); it.flush() }
-                                        } catch (writeFailure: Exception) {
-                                            runCatching {
-                                                context.contentResolver.openOutputStream(document.uri, "wt")?.use {
-                                                    it.write(original.orEmpty().toByteArray(StandardCharsets.UTF_8))
-                                                    it.flush()
-                                                } ?: throw IOException("The provider could not restore the original text.")
-                                            }
-                                            throw writeFailure
-                                        }
+                                        replaceTextDocumentSafely(context, document, bytes)
                                     }
                                 }
-                                result.onSuccess {
+                                result.onSuccess { backupRetained ->
                                     original = updated
                                     editing = false
+                                    saveNotice = if (backupRetained) "Saved. The original backup is retained beside this file because the provider could not remove it." else "Saved successfully."
                                 }.onFailure {
                                     saveError = it.message ?: "The file could not be saved."
                                 }
@@ -195,5 +187,82 @@ private fun decodeText(bytes: ByteArray): String {
             .decode(ByteBuffer.wrap(bytes, offset, bytes.size - offset)).toString()
     } catch (exception: Exception) {
         throw IOException("The text encoding is not supported. UTF-8 and UTF-16 are supported.", exception)
+    }
+}
+
+
+/**
+ * Replace a SAF text document without truncating the original before the new
+ * content has been written and verified. Providers that cannot rename safely
+ * are rejected rather than falling back to a destructive in-place overwrite.
+ *
+ * @return true when the verified backup could not be removed after replacement.
+ */
+private fun replaceTextDocumentSafely(
+    context: android.content.Context,
+    document: DocumentFile,
+    bytes: ByteArray
+): Boolean {
+    val parent = document.parentFile
+        ?: throw IOException("This storage provider does not expose a parent folder; the original file was not changed.")
+    val originalName = document.name
+        ?: throw IOException("This file has no stable name; the original file was not changed.")
+    val mimeType = document.type ?: "text/plain"
+    val token = UUID.randomUUID().toString().take(12)
+    val tempName = ".$originalName.aki-tmp-$token"
+    val backupName = ".$originalName.aki-backup-$token"
+    val temporary = parent.createFile(mimeType, tempName)
+        ?: throw IOException("The storage provider could not create a safe temporary file.")
+    var originalRenamed = false
+    try {
+        val output = context.contentResolver.openOutputStream(temporary.uri, "wt")
+            ?: throw IOException("The storage provider could not write the temporary file.")
+        output.use { it.write(bytes); it.flush() }
+
+        val verified = context.contentResolver.openInputStream(temporary.uri)?.use { input ->
+            val buffer = ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            while (true) {
+                val count = input.read(chunk)
+                if (count < 0) break
+                if (buffer.size() + count > MAX_TEXT_EDIT_BYTES) {
+                    throw IOException("The temporary file exceeded the editor safety limit.")
+                }
+                buffer.write(chunk, 0, count)
+            }
+            buffer.toByteArray()
+        } ?: throw IOException("The storage provider could not verify the saved temporary file.")
+        if (!verified.contentEquals(bytes)) {
+            throw IOException("The temporary file did not match the edited content; the original was not changed.")
+        }
+
+        if (!document.renameTo(backupName)) {
+            throw IOException("This storage provider does not support safe file replacement. The original was not changed.")
+        }
+        originalRenamed = true
+        if (!temporary.renameTo(originalName)) {
+            val backup = parent.findFile(backupName)
+            if (backup == null || !backup.renameTo(originalName)) {
+                throw IOException("Replacement failed. Your original is preserved as $backupName; do not delete it.")
+            }
+            originalRenamed = false
+            throw IOException("Replacement failed; the original file has been restored.")
+        }
+        originalRenamed = false
+        val backup = parent.findFile(backupName)
+        val backupRetained = backup != null && !backup.delete()
+        return backupRetained
+    } catch (exception: Exception) {
+        if (originalRenamed) {
+            val backup = parent.findFile(backupName)
+            if (backup != null && backup.renameTo(originalName)) {
+                originalRenamed = false
+            } else {
+                throw IOException("Save failed. Your original is preserved as $backupName; do not delete it.", exception)
+            }
+        }
+        throw exception
+    } finally {
+        if (!originalRenamed) temporary.delete()
     }
 }
