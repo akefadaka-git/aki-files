@@ -907,6 +907,7 @@ fun AkiFilesApp() {
                                     "Rename" -> { renameTarget = document; renameValue = document.name.orEmpty() }
                                     "Delete" -> { selectedUris.clear(); selectedUris.add(document.uri); deleteDialog = true }
                                     "Details" -> propertiesTarget = document
+                                    "Open with" -> openWithDocument(context, document)
                                     "Add to Vault" -> {
                                         if (!vaultUnlocked) {
                                             vaultError = "Unlock Secure Folder before moving files into it."
@@ -1038,6 +1039,7 @@ private fun FileContextMenu(
                 onExpandedChange(false)
                 onOpen(document)
             })
+            DropdownMenuItem(text = { Text("Open with…") }, enabled = !document.isDirectory, onClick = { perform("Open with") })
             DropdownMenuItem(text = { Text("Select") }, onClick = { perform("Select") })
             Divider()
             DropdownMenuItem(text = { Text("Copy to…") }, onClick = { perform("Copy") })
@@ -1130,11 +1132,10 @@ private fun FileTile(doc: DocumentFile, selected: Boolean, selectionMode: Boolea
                     Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
                 }
             }
-            Text(
-                fileIcon(doc),
-                fontSize = scale.iconSize.sp,
-                lineHeight = (scale.iconSize + 8).sp,
-                modifier = Modifier.padding(vertical = (scale.iconSize / 8).dp)
+            FileThumbnail(
+                document = doc,
+                fallback = fileIcon(doc),
+                modifier = Modifier.size(width = (scale.iconSize * 2.5f).dp, height = (scale.iconSize * 2.1f).dp)
             )
             Text(doc.name ?: "Unnamed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(if (doc.isDirectory) "Folder" else formatSize(doc.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -1149,7 +1150,7 @@ private fun FileRow(doc: DocumentFile, selected: Boolean, selectionMode: Boolean
     var contextMenuExpanded by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = if (scale == ItemScale.SMALL) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(fileIcon(doc), modifier = Modifier.size((scale.iconSize + 8).dp), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.titleLarge; ItemScale.LARGE -> MaterialTheme.typography.headlineSmall; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.headlineMedium })
+            FileThumbnail(document = doc, fallback = fileIcon(doc), modifier = Modifier.size((scale.iconSize + 18).dp))
             Column(Modifier.weight(1f)) {
                 Text(doc.name ?: "Unnamed", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (doc.isDirectory) "Folder" else fileType(doc) + "  •  " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1167,7 +1168,7 @@ private fun FileContentCard(doc: DocumentFile, selected: Boolean, selectionMode:
     var contextMenuExpanded by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(18.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(fileIcon(doc), style = MaterialTheme.typography.displaySmall)
+            FileThumbnail(document = doc, fallback = fileIcon(doc), modifier = Modifier.size(64.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(doc.name ?: "Unnamed", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (doc.isDirectory) "Folder" else fileType(doc) + " • " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1563,17 +1564,34 @@ private fun dateBucket(timestamp: Long): String {
     }
 }
 
-private fun openDocument(context: android.content.Context, document: DocumentFile) {
+private fun openDocument(context: android.content.Context, document: DocumentFile) =
+    launchExternalViewer(context, document, chooser = false)
+
+private fun openWithDocument(context: android.content.Context, document: DocumentFile) =
+    launchExternalViewer(context, document, chooser = true)
+
+private fun launchExternalViewer(
+    context: android.content.Context,
+    document: DocumentFile,
+    chooser: Boolean
+) {
+    val route = FileOpenRouter.resolve(document.type, document.name)
+    val mime = route.effectiveMimeType ?: "*/*"
     val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(document.uri, document.type ?: "*/*")
+        setDataAndType(document.uri, mime)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     try {
-        context.startActivity(intent)
+        val launchIntent = if (chooser) Intent.createChooser(intent, "Open with") else intent
+        context.startActivity(launchIntent)
     } catch (_: ActivityNotFoundException) {
-        android.widget.Toast.makeText(context, "No installed app can open this file type.", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(
+            context,
+            if (chooser) "No compatible app is installed for this file type." else "No installed app can open this file type.",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
     } catch (_: SecurityException) {
-        android.widget.Toast.makeText(context, "Android could not grant access to this file.", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, "Android could not grant access to this file.", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 

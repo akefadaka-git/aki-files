@@ -1,0 +1,111 @@
+package com.akitech.akifiles.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.documentfile.provider.DocumentFile
+import com.akitech.akifiles.storage.BuiltInViewer
+import com.akitech.akifiles.storage.FileOpenRouter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val THUMBNAIL_MAX_EDGE = 512
+private const val THUMBNAIL_MAX_PIXELS = 1_000_000L
+
+@Composable
+fun FileThumbnail(
+    document: DocumentFile,
+    fallback: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var bitmap by remember(document.uri) { mutableStateOf<Bitmap?>(null) }
+
+    DisposableEffect(bitmap) {
+        val current = bitmap
+        onDispose { current?.recycle() }
+    }
+
+    LaunchedEffect(document.uri) {
+        bitmap = null
+        val route = FileOpenRouter.resolve(document.type, document.name)
+        if (route.viewer !in setOf(BuiltInViewer.IMAGE, BuiltInViewer.VIDEO, BuiltInViewer.AUDIO)) return@LaunchedEffect
+        try {
+            bitmap = withContext(Dispatchers.IO) {
+                when (route.viewer) {
+                    BuiltInViewer.IMAGE -> {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        context.contentResolver.openInputStream(document.uri)?.use {
+                            BitmapFactory.decodeStream(it, null, bounds)
+                        } ?: error("Image provider returned no stream")
+                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                        var sample = 1
+                        while (bounds.outWidth / sample > THUMBNAIL_MAX_EDGE ||
+                            bounds.outHeight / sample > THUMBNAIL_MAX_EDGE ||
+                            (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > THUMBNAIL_MAX_PIXELS
+                        ) sample *= 2
+                        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                        context.contentResolver.openInputStream(document.uri)?.use {
+                            BitmapFactory.decodeStream(it, null, options)
+                        }
+                    }
+                    BuiltInViewer.VIDEO, BuiltInViewer.AUDIO -> {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(context, document.uri)
+                            val bytes = if (route.viewer == BuiltInViewer.AUDIO) retriever.embeddedPicture else null
+                            if (bytes != null) {
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            } else if (route.viewer == BuiltInViewer.VIDEO) {
+                                retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            } else null
+                        } finally {
+                            retriever.release()
+                        }
+                    }
+                    else -> null
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            bitmap = null
+        }
+    }
+
+    Box(
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = document.name?.let { "$it thumbnail" } ?: "File thumbnail",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Text(fallback, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}

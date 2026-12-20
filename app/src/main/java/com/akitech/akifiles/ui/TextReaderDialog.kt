@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,16 +38,22 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
-private const val MAX_TEXT_PREVIEW_BYTES = 1_048_576
+private const val MAX_TEXT_EDIT_BYTES = 1_048_576
 
 @Composable
 fun TextReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    var original by remember(document.uri) { mutableStateOf<String?>(null) }
     var content by remember(document.uri) { mutableStateOf<String?>(null) }
     var error by remember(document.uri) { mutableStateOf<String?>(null) }
+    var saveError by remember(document.uri) { mutableStateOf<String?>(null) }
+    var editing by remember(document.uri) { mutableStateOf(false) }
+    var saving by remember(document.uri) { mutableStateOf(false) }
     var truncated by remember(document.uri) { mutableStateOf(false) }
+    val dirty = content != null && content != original
 
     LaunchedEffect(document.uri) {
+        original = null
         content = null
         error = null
         truncated = false
@@ -60,16 +68,17 @@ fun TextReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
-                        val remaining = MAX_TEXT_PREVIEW_BYTES + 1 - output.size()
+                        val remaining = MAX_TEXT_EDIT_BYTES + 1 - output.size()
                         if (remaining <= 0) { wasTruncated = true; break }
                         output.write(buffer, 0, minOf(count, remaining))
-                        if (output.size() > MAX_TEXT_PREVIEW_BYTES) { wasTruncated = true; break }
+                        if (output.size() > MAX_TEXT_EDIT_BYTES) { wasTruncated = true; break }
                     }
                     val raw = output.toByteArray()
-                    val bytes = if (raw.size > MAX_TEXT_PREVIEW_BYTES) raw.copyOf(MAX_TEXT_PREVIEW_BYTES) else raw
+                    val bytes = if (raw.size > MAX_TEXT_EDIT_BYTES) raw.copyOf(MAX_TEXT_EDIT_BYTES) else raw
                     TextPreview(decodeText(bytes), wasTruncated)
                 }
             }
+            original = result.text
             content = result.text
             truncated = result.truncated
         } catch (exception: Exception) {
@@ -77,21 +86,79 @@ fun TextReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(modifier = Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(document.name ?: "Text reader", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                    Text(document.name ?: "Text editor", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    if (editing) {
+                        TextButton(onClick = {
+                            content = original
+                            editing = false
+                            saveError = null
+                        }, enabled = !saving) { Text("Discard") }
+                    } else if (!truncated && content != null) {
+                        TextButton(onClick = { editing = true; saveError = null }) { Text("Edit") }
+                    }
+                    TextButton(onClick = onDismiss, enabled = !saving) { Text("Close") }
                 }
-                Text("Read-only preview", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    when {
+                        truncated -> "Read-only preview • Files over 1 MiB cannot be edited in this editor"
+                        editing -> "Editing local file • Changes are saved only when you tap Save"
+                        else -> "Read-only preview • Original file remains unchanged"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 when {
                     content == null && error == null -> CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
                     error != null -> Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                    else -> {
-                        if (truncated) Text("Preview limited to the first 1 MiB. The original file is unchanged.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
-                        SelectionContainer {
-                            Text(content.orEmpty(), modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                    editing -> OutlinedTextField(
+                        value = content.orEmpty(),
+                        onValueChange = { content = it; saveError = null },
+                        modifier = Modifier.fillMaxSize().weight(1f),
+                        label = { Text("Text content") },
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                    )
+                    else -> SelectionContainer {
+                        Text(content.orEmpty(), modifier = Modifier.fillMaxSize().weight(1f).verticalScroll(rememberScrollState()),
+                            style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                    }
+                }
+                saveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (editing) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
+                        TextButton(onClick = {
+                            saving = true
+                            saveError = null
+                            val updated = content.orEmpty()
+                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val bytes = updated.toByteArray(StandardCharsets.UTF_8)
+                                        require(bytes.size <= MAX_TEXT_EDIT_BYTES) { "Edited text exceeds the 1 MiB safety limit." }
+                                        val output = context.contentResolver.openOutputStream(document.uri, "wt")
+                                            ?: throw IOException("The provider does not allow this file to be edited.")
+                                        output.use { it.write(bytes); it.flush() }
+                                    }
+                                }
+                                result.onSuccess {
+                                    original = updated
+                                    editing = false
+                                }.onFailure {
+                                    saveError = it.message ?: "The file could not be saved."
+                                }
+                                saving = false
+                            }
+                        }, enabled = dirty && !saving) {
+                            if (saving) CircularProgressIndicator() else Text("Save changes")
                         }
                     }
                 }
