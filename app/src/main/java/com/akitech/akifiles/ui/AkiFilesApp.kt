@@ -1579,19 +1579,23 @@ private fun launchExternalViewer(
     val mime = route.effectiveMimeType ?: "*/*"
     val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(document.uri, mime)
+        clipData = android.content.ClipData.newRawUri(document.name ?: "File", document.uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     try {
         val launchIntent = if (chooser) Intent.createChooser(intent, "Open with") else intent
         context.startActivity(launchIntent)
-    } catch (_: ActivityNotFoundException) {
-        android.widget.Toast.makeText(
-            context,
-            if (chooser) "No compatible app is installed for this file type." else "No installed app can open this file type.",
-            android.widget.Toast.LENGTH_LONG
-        ).show()
-    } catch (_: SecurityException) {
-        android.widget.Toast.makeText(context, "Android could not grant access to this file.", android.widget.Toast.LENGTH_LONG).show()
+    } catch (exception: Exception) {
+        val message = when (exception) {
+            is ActivityNotFoundException -> if (chooser) {
+                "No compatible app is installed for this file type."
+            } else {
+                "No installed app can open this file type. Use Open with to choose another app."
+            }
+            is SecurityException -> "Android could not grant access to this file. Reopen the storage location and try again."
+            else -> "This file could not be opened by an installed app. The file has not been changed."
+        }
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
