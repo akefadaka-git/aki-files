@@ -7,7 +7,8 @@ import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.TransformableState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -152,25 +154,37 @@ fun ImageViewerDialog(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .pointerInput(index, scale, images.size) {
-                            var dragTotal = 0f
-                            detectHorizontalDragGestures(
-                                onHorizontalDrag = { change, dragAmount ->
-                                    if (scale <= 1.05f) {
-                                        change.consume()
-                                        dragTotal += dragAmount
-                                    }
-                                },
-                                onDragEnd = {
-                                    if (scale <= 1.05f) {
-                                        when {
-                                            dragTotal <= -IMAGE_SWIPE_THRESHOLD && index < images.lastIndex -> index++
-                                            dragTotal >= IMAGE_SWIPE_THRESHOLD && index > 0 -> index--
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                var totalX = 0f
+                                var totalY = 0f
+                                var swipeHandled = false
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.size > 1) {
+                                        // Pinch and rotation gestures remain owned by the image transform handler.
+                                        swipeHandled = true
+                                    } else if (!swipeHandled && scale <= 1.05f) {
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change != null) {
+                                            val delta = change.position - change.previousPosition
+                                            totalX += delta.x
+                                            totalY += delta.y
+                                            if (kotlin.math.abs(totalX) > IMAGE_SWIPE_THRESHOLD &&
+                                                kotlin.math.abs(totalX) > kotlin.math.abs(totalY) * 1.25f
+                                            ) {
+                                                when {
+                                                    totalX < 0f && index < images.lastIndex -> index++
+                                                    totalX > 0f && index > 0 -> index--
+                                                }
+                                                change.consume()
+                                                swipeHandled = true
+                                            }
                                         }
                                     }
-                                    dragTotal = 0f
-                                },
-                                onDragCancel = { dragTotal = 0f }
-                            )
+                                } while (event.changes.any { it.pressed })
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {

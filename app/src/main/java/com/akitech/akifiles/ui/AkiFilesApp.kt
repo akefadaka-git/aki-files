@@ -1589,17 +1589,12 @@ private fun launchExternalViewer(
     }
 
     try {
-        var intent = viewIntent(mime)
-        var handlers = context.packageManager.queryIntentActivities(intent, 0)
-        // Some Android providers expose only a generic MIME type. Retry with a
-        // wildcard only when the more precise MIME type has no installed handler.
-        if (handlers.isEmpty() && mime != "*/*") {
-            intent = viewIntent("*/*")
-            handlers = context.packageManager.queryIntentActivities(intent, 0)
-        }
-        if (handlers.isEmpty()) throw ActivityNotFoundException("No installed app advertises a compatible file handler.")
+        val intent = viewIntent(mime)
+        // Let Android's resolver enumerate compatible apps; package visibility
+        // can make a preliminary query return an incomplete or empty result.
         val launchIntent = if (chooser) Intent.createChooser(intent, "Open with").apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = intent.clipData
         } else intent
         context.startActivity(launchIntent)
     } catch (exception: Exception) {

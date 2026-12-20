@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.documentfile.provider.DocumentFile
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
@@ -224,25 +225,43 @@ fun MediaPlayerDialog(
         }
     }
 
-    DisposableEffect(isVideo, hasAudioPermission) {
-        if (isVideo || !hasAudioPermission) return@DisposableEffect onDispose { }
+    DisposableEffect(controller, isVideo, hasAudioPermission) {
+        val player = controller
+        if (isVideo || !hasAudioPermission || player == null) return@DisposableEffect onDispose { }
         var visualizer: Visualizer? = null
-        try {
-            visualizer = Visualizer(0).apply {
-                captureSize = Visualizer.getCaptureSizeRange()[1]
-                setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                    override fun onWaveFormDataCapture(effect: Visualizer, bytes: ByteArray, samplingRate: Int) {
-                        waveform = bytes.copyOf()
-                    }
-                    override fun onFftDataCapture(effect: Visualizer, fft: ByteArray, samplingRate: Int) = Unit
-                }, Visualizer.getMaxCaptureRate() / 2, true, false)
-                enabled = true
+        fun attachToSession(sessionId: Int) {
+            runCatching { visualizer?.enabled = false }
+            runCatching { visualizer?.release() }
+            visualizer = null
+            if (sessionId == C.AUDIO_SESSION_ID_UNSET) {
+                visualizerError = "Waiting for the active audio session."
+                return
             }
-            visualizerError = null
-        } catch (error: Exception) {
-            visualizerError = error.message ?: "Live waveform capture is unavailable on this device."
+            try {
+                visualizer = Visualizer(sessionId).apply {
+                    captureSize = Visualizer.getCaptureSizeRange()[1]
+                    setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                        override fun onWaveFormDataCapture(effect: Visualizer, bytes: ByteArray, samplingRate: Int) {
+                            waveform = bytes.copyOf()
+                        }
+                        override fun onFftDataCapture(effect: Visualizer, fft: ByteArray, samplingRate: Int) = Unit
+                    }, Visualizer.getMaxCaptureRate() / 2, true, false)
+                    enabled = true
+                }
+                visualizerError = null
+            } catch (error: Exception) {
+                visualizerError = error.message ?: "Live waveform capture is unavailable on this device."
+            }
         }
+        val listener = object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                attachToSession(audioSessionId)
+            }
+        }
+        player.addListener(listener)
+        attachToSession(player.audioSessionId)
         onDispose {
+            player.removeListener(listener)
             runCatching { visualizer?.enabled = false }
             runCatching { visualizer?.release() }
         }
@@ -250,7 +269,7 @@ fun MediaPlayerDialog(
 
     val waveformColor = MaterialTheme.colorScheme.primary
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val playerContent: @Composable () -> Unit = {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -428,6 +447,14 @@ fun MediaPlayerDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+    if (isVideo) {
+        // The video surface must belong to the Activity window for PiP to retain its picture.
+        Box(modifier = Modifier.fillMaxSize()) { playerContent() }
+    } else {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            playerContent()
         }
     }
 }
