@@ -162,7 +162,9 @@ fun MediaPlayerDialog(
                     .build()
                 val updated = current.buildUpon().setSubtitleConfigurations(listOf(subtitle)).build()
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setSelectTextByDefault(true)
+                    .build()
                 player.replaceMediaItem(currentIndex, updated)
                 player.prepare()
                 player.seekTo(currentIndex, currentPosition)
@@ -611,7 +613,7 @@ fun MediaPlayerDialog(
                                 }
                                 DropdownMenuItem(text = { Text("Load external subtitle…") }, onClick = {
                                     subtitleMenuExpanded = false
-                                    subtitlePicker.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "application/octet-stream"))
+                                    subtitlePicker.launch(arrayOf("application/x-subrip", "text/vtt", "text/x-ssa", "application/x-ass", "text/plain", "application/octet-stream"))
                                 })
                             }
                         }
