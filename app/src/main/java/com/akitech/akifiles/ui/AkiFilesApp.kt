@@ -954,8 +954,9 @@ fun AkiFilesApp() {
                                         BuiltInViewer.VIDEO -> { mediaViewer = document; mediaIsVideo = true }
                                         BuiltInViewer.IMAGE -> {
                                             val images = entries.filter { !it.isDirectory && FileOpenRouter.resolve(it.type, it.name).viewer == BuiltInViewer.IMAGE }
-                                            gallery = images
-                                            galleryIndex = images.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
+                                            // A stale/empty folder snapshot must never prevent opening the selected image.
+                                            gallery = images.ifEmpty { listOf(document) }
+                                            galleryIndex = gallery.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
                                         }
                                         else -> openDocument(context, document)
                                     }
