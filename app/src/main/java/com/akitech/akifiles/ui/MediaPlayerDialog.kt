@@ -1,6 +1,9 @@
 package com.akitech.akifiles.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -67,6 +70,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
+import com.akitech.akifiles.MainActivity
 import com.akitech.akifiles.media.MusicPlaybackService
 import kotlinx.coroutines.delay
 import java.util.concurrent.ExecutionException
@@ -222,7 +226,7 @@ fun MediaPlayerDialog(
                         maxLines = 1
                     )
                     if (isVideo) {
-                        IconButton(onClick = onEnterPictureInPicture) {
+                        IconButton(onClick = { (context.findActivity() as? MainActivity)?.enterVideoPictureInPicture() ?: onEnterPictureInPicture() }) {
                             Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Play video over other apps")
                         }
                     }
@@ -316,7 +320,7 @@ fun MediaPlayerDialog(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { controller?.seekTo((controller?.currentPosition ?: 0L) - 10_000L) }) {
+                    IconButton(onClick = { controller?.seekTo(((controller?.currentPosition ?: 0L) - 10_000L).coerceAtLeast(0L)) }) {
                         Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds")
                     }
                     IconButton(onClick = { if (controller?.isPlaying == true) controller?.pause() else controller?.play() }) {
@@ -390,6 +394,12 @@ private fun formatPlaybackTime(milliseconds: Long): String {
     val hours = totalSeconds / 3600L
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
-    return if (hours > 0L) "%d:%02d:%02d".format(minutes, hours, seconds)
+    return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
     else "%d:%02d".format(minutes, seconds)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
