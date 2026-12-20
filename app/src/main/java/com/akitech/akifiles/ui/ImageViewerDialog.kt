@@ -2,6 +2,8 @@ package com.akitech.akifiles.ui
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.TransformableState
@@ -89,18 +91,35 @@ fun ImageViewerDialog(
         try {
             bitmap = withContext(Dispatchers.IO) {
                 val resolver = context.contentResolver
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resolver.openInputStream(document.uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                    ?: error("The selected provider could not open this image.")
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("This image format could not be decoded.")
-                var sample = 1
-                while (bounds.outWidth / sample > MAX_IMAGE_EDGE ||
-                    bounds.outHeight / sample > MAX_IMAGE_EDGE ||
-                    (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > MAX_IMAGE_PIXELS
-                ) sample *= 2
-                val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                resolver.openInputStream(document.uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                    ?: error("The selected provider could not reopen this image.")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val source = ImageDecoder.createSource(resolver, document.uri)
+                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        val width = info.size.width.coerceAtLeast(1)
+                        val height = info.size.height.coerceAtLeast(1)
+                        val scaleFactor = minOf(
+                            MAX_IMAGE_EDGE.toFloat() / width,
+                            MAX_IMAGE_EDGE.toFloat() / height,
+                            kotlin.math.sqrt(MAX_IMAGE_PIXELS.toFloat() / (width.toFloat() * height))
+                        ).coerceAtMost(1f)
+                        decoder.setTargetSize(
+                            (width * scaleFactor).toInt().coerceAtLeast(1),
+                            (height * scaleFactor).toInt().coerceAtLeast(1)
+                        )
+                    }
+                } else {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(document.uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                        ?: error("The selected provider could not open this image.")
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) error("This image format could not be decoded.")
+                    var sample = 1
+                    while (bounds.outWidth / sample > MAX_IMAGE_EDGE ||
+                        bounds.outHeight / sample > MAX_IMAGE_EDGE ||
+                        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > MAX_IMAGE_PIXELS
+                    ) sample *= 2
+                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                    resolver.openInputStream(document.uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                        ?: error("The selected provider could not reopen this image.")
+                }
             }
         } catch (exception: Exception) {
             loadError = exception.message ?: "This image could not be displayed."
