@@ -209,62 +209,82 @@ private fun replaceTextDocumentSafely(
         ?: throw IOException("This file has no stable name; the original file was not changed.")
     val mimeType = document.type ?: "text/plain"
     val token = UUID.randomUUID().toString().take(12)
-    val tempName = ".$originalName.aki-tmp-$token"
-    val backupName = ".$originalName.aki-backup-$token"
-    val temporary = parent.createFile(mimeType, tempName)
-        ?: throw IOException("The storage provider could not create a safe temporary file.")
-    var originalRenamed = false
-    var replacementInstalled = false
+    val extension = originalName.substringAfterLast('.', "").takeIf { it.isNotBlank() }
+    val backupName = if (extension == null) ".aki-backup-$token" else ".aki-backup-$token.$extension"
+    val backup = parent.createFile(mimeType, backupName)
+        ?: throw IOException("The storage provider could not create a recovery copy; the original file was not changed.")
+    var originalUpdated = false
     try {
-        val output = context.contentResolver.openOutputStream(temporary.uri, "wt")
-            ?: throw IOException("The storage provider could not write the temporary file.")
-        output.use { it.write(bytes); it.flush() }
-
-        val verified = context.contentResolver.openInputStream(temporary.uri)?.use { input ->
-            val buffer = ByteArrayOutputStream()
-            val chunk = ByteArray(8192)
+        val originalBytes = context.contentResolver.openInputStream(document.uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
             while (true) {
-                val count = input.read(chunk)
+                val count = input.read(buffer)
                 if (count < 0) break
-                if (buffer.size() + count > MAX_TEXT_EDIT_BYTES) {
-                    throw IOException("The temporary file exceeded the editor safety limit.")
+                if (output.size() + count > MAX_TEXT_EDIT_BYTES) {
+                    throw IOException("The original file exceeds the editor safety limit; it was not changed.")
                 }
-                buffer.write(chunk, 0, count)
+                output.write(buffer, 0, count)
             }
-            buffer.toByteArray()
-        } ?: throw IOException("The storage provider could not verify the saved temporary file.")
-        if (!verified.contentEquals(bytes)) {
-            throw IOException("The temporary file did not match the edited content; the original was not changed.")
+            output.toByteArray()
+        } ?: throw IOException("The original file could not be read; it was not changed.")
+
+        context.contentResolver.openOutputStream(backup.uri, "wt")?.use { output ->
+            output.write(originalBytes)
+            output.flush()
+        } ?: throw IOException("The recovery copy could not be written; the original file was not changed.")
+
+        val backupVerified = context.contentResolver.openInputStream(backup.uri)?.use { it.readBytes() }
+            ?: throw IOException("The recovery copy could not be verified; the original file was not changed.")
+        if (!backupVerified.contentEquals(originalBytes)) {
+            throw IOException("The recovery copy did not match the original; the original file was not changed.")
         }
 
-        if (!document.renameTo(backupName)) {
-            throw IOException("This storage provider does not support safe file replacement. The original was not changed.")
+        context.contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
+            output.write(bytes)
+            output.flush()
+        } ?: throw IOException("The storage provider could not write the original file.")
+
+        val saved = context.contentResolver.openInputStream(document.uri)?.use { it.readBytes() }
+            ?: throw IOException("The saved file could not be read back.")
+        if (!saved.contentEquals(bytes)) {
+            throw IOException("The saved file did not match the edited content.")
         }
-        originalRenamed = true
-        if (!temporary.renameTo(originalName)) {
-            val backup = parent.findFile(backupName)
-            if (backup == null || !backup.renameTo(originalName)) {
-                throw IOException("Replacement failed. Your original is preserved as $backupName; do not delete it.")
-            }
-            originalRenamed = false
-            throw IOException("Replacement failed; the original file has been restored.")
-        }
-        originalRenamed = false
-        replacementInstalled = true
-        val backup = parent.findFile(backupName)
-        val backupRetained = backup != null && !backup.delete()
-        return backupRetained
+        originalUpdated = true
+        return !backup.delete()
     } catch (exception: Exception) {
-        if (originalRenamed) {
-            val backup = parent.findFile(backupName)
-            if (backup != null && backup.renameTo(originalName)) {
-                originalRenamed = false
-            } else {
-                throw IOException("Save failed. Your original is preserved as $backupName; do not delete it.", exception)
+        if (!originalUpdated) {
+            val restoreError = runCatching {
+                context.contentResolver.openOutputStream(document.uri, "wt")?.use { output ->
+                    context.contentResolver.openInputStream(backup.uri)?.use { input ->
+                        input.copyTo(output)
+                        output.flush()
+                    } ?: throw IOException("Recovery copy could not be read.")
+                } ?: throw IOException("Original file could not be restored.")
+                val restored = context.contentResolver.openInputStream(document.uri)?.use { it.readBytes() }
+                    ?: throw IOException("Restored file could not be verified.")
+                val expected = context.contentResolver.openInputStream(backup.uri)?.use { it.readBytes() }
+                    ?: throw IOException("Recovery copy could not be re-read.")
+                if (!restored.contentEquals(expected)) throw IOException("Restored file verification failed.")
+            }.exceptionOrNull()
+            if (restoreError != null) {
+                throw IOException("Save failed and automatic restoration could not be verified. Recovery copy retained as ${backup.name ?: backupName}. Do not delete it.", restoreError)
             }
         }
         throw exception
     } finally {
-        if (!replacementInstalled) temporary.delete()
+        if (originalUpdated) backup.delete()
+        else if (!originalUpdated) {
+            // Keep the recovery copy if restoration itself failed; otherwise remove it.
+            val originalStillReadable = runCatching {
+                context.contentResolver.openInputStream(document.uri)?.use { it.readBytes() }
+            }.getOrNull()
+            val backupBytes = runCatching {
+                context.contentResolver.openInputStream(backup.uri)?.use { it.readBytes() }
+            }.getOrNull()
+            if (originalStillReadable != null && backupBytes != null && originalStillReadable.contentEquals(backupBytes)) {
+                backup.delete()
+            }
+        }
     }
 }
