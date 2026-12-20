@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.os.Build
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.core.graphics.createBitmap
@@ -56,22 +58,7 @@ fun FileThumbnail(
         try {
             bitmap = withContext(Dispatchers.IO) {
                 when (route.viewer) {
-                    BuiltInViewer.IMAGE -> {
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        context.contentResolver.openInputStream(document.uri)?.use {
-                            BitmapFactory.decodeStream(it, null, bounds)
-                        } ?: error("Image provider returned no stream")
-                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
-                        var sample = 1
-                        while (bounds.outWidth / sample > THUMBNAIL_MAX_EDGE ||
-                            bounds.outHeight / sample > THUMBNAIL_MAX_EDGE ||
-                            (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > THUMBNAIL_MAX_PIXELS
-                        ) sample *= 2
-                        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                        context.contentResolver.openInputStream(document.uri)?.use {
-                            BitmapFactory.decodeStream(it, null, options)
-                        }
-                    }
+                    BuiltInViewer.IMAGE -> decodeImageThumbnail(context, document.uri)
                     BuiltInViewer.PDF -> {
                         val descriptor = context.contentResolver.openFileDescriptor(document.uri, "r")
                             ?: return@withContext null
@@ -159,4 +146,35 @@ private fun decodeBoundedThumbnail(bytes: ByteArray): Bitmap? {
         bytes.size,
         BitmapFactory.Options().apply { inSampleSize = sample }
     )
+}
+
+private fun decodeImageThumbnail(context: android.content.Context, uri: android.net.Uri): Bitmap? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val width = info.size.width.coerceAtLeast(1)
+            val height = info.size.height.coerceAtLeast(1)
+            val scale = minOf(
+                THUMBNAIL_MAX_EDGE.toFloat() / width,
+                THUMBNAIL_MAX_EDGE.toFloat() / height,
+                kotlin.math.sqrt(THUMBNAIL_MAX_PIXELS.toFloat() / (width.toFloat() * height))
+            ).coerceAtMost(1f)
+            decoder.setTargetSize(
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1)
+            )
+        }
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw java.io.IOException("Image provider returned no stream.")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > THUMBNAIL_MAX_EDGE ||
+        bounds.outHeight / sample > THUMBNAIL_MAX_EDGE ||
+        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > THUMBNAIL_MAX_PIXELS
+    ) sample *= 2
+    return context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
 }
