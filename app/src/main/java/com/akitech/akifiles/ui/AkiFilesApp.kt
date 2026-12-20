@@ -628,7 +628,26 @@ fun AkiFilesApp() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Spacer(Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { currentDocument = parents.firstOrNull(); parents = emptyList(); searchQuery = "" },
+                            enabled = parents.isNotEmpty()
+                        ) { Text(storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "Root") }
+                        parents.forEachIndexed { index, folder ->
+                            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = {
+                                currentDocument = folder
+                                parents = parents.take(index)
+                                searchQuery = ""
+                                selectedUris.clear()
+                            }) { Text(folder.name ?: "Folder", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                        if (parents.isNotEmpty()) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(currentDocument?.name ?: "Root", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
                         IconButton(onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) searchQuery = "" }) {
                             Text("⌕", style = MaterialTheme.typography.titleLarge)
                         }
@@ -671,26 +690,6 @@ fun AkiFilesApp() {
                             }
                         }
                         IconButton(onClick = { refreshKey++ }) { Text("↻") }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(
-                            onClick = { currentDocument = parents.firstOrNull(); parents = emptyList(); searchQuery = "" },
-                            enabled = parents.isNotEmpty()
-                        ) { Text(storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "Root") }
-                        parents.forEachIndexed { index, folder ->
-                            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick = {
-                                currentDocument = folder
-                                parents = parents.take(index)
-                                searchQuery = ""
-                                selectedUris.clear()
-                            }) { Text(folder.name ?: "Folder", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        }
-                        if (parents.isNotEmpty()) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(currentDocument?.name ?: "Root", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     if (searchExpanded) {
                         OutlinedTextField(
