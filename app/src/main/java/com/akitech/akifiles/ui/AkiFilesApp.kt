@@ -622,73 +622,12 @@ fun AkiFilesApp() {
         },
         storageHeader = if (inStorage && rootUri != null && !statsVisible && !globalDiscoveryVisible) {
             {
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) searchQuery = "" }) {
-                            Text("⌕", style = MaterialTheme.typography.titleLarge)
-                        }
-                        Box {
-                            IconButton(onClick = { newMenu = true }) { Text("+", style = MaterialTheme.typography.titleLarge) }
-                            DropdownMenu(expanded = newMenu, onDismissRequest = { newMenu = false }) {
-                                DropdownMenuItem(text = { Text("New folder") }, onClick = { createKind = "folder"; createName = ""; createDialog = true; newMenu = false })
-                                DropdownMenuItem(text = { Text("Text file (.txt)") }, onClick = { createKind = "file"; createMime = "text/plain"; createName = "New file.txt"; createDialog = true; newMenu = false })
-                                DropdownMenuItem(text = { Text("Markdown (.md)") }, onClick = { createKind = "file"; createMime = "text/markdown"; createName = "New file.md"; createDialog = true; newMenu = false })
-                                DropdownMenuItem(text = { Text("CSV (.csv)") }, onClick = { createKind = "file"; createMime = "text/csv"; createName = "New file.csv"; createDialog = true; newMenu = false })
-                                DropdownMenuItem(text = { Text("JSON (.json)") }, onClick = { createKind = "file"; createMime = "application/json"; createName = "New file.json"; createDialog = true; newMenu = false })
-                                DropdownMenuItem(text = { Text("HTML (.html)") }, onClick = { createKind = "file"; createMime = "text/html"; createName = "New file.html"; createDialog = true; newMenu = false })
-                            }
-                        }
-                        Box {
-                            IconButton(onClick = { viewMenu = true }) { Text("⋮", style = MaterialTheme.typography.titleLarge) }
-                            DropdownMenu(expanded = viewMenu, onDismissRequest = { viewMenu = false }) {
-                                Text("VIEW", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                BrowserView.values().forEach { mode ->
-                                    DropdownMenuItem(text = { Text(mode.label + if (viewMode == mode.name) " ✓" else "") }, onClick = { viewMode = mode.name; viewMenu = false })
-                                }
-                                Divider()
-                                Text("ITEM SIZE", modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                ItemScale.values().forEach { scale ->
-                                    DropdownMenuItem(text = { Text(scale.label + if (itemScale == scale.name) " ✓" else "") }, onClick = { itemScale = scale.name; viewMenu = false })
-                                }
-                                Divider()
-                                DropdownMenuItem(text = { Text("Sort by · " + SortMode.valueOf(sortMode).label) }, onClick = { sortMenu = true; viewMenu = false })
-                                DropdownMenuItem(text = { Text("Filter · " + FilterMode.valueOf(filterMode).label) }, onClick = { filterMenu = true; viewMenu = false })
-                                DropdownMenuItem(text = { Text("Group by · " + GroupMode.valueOf(groupMode).label) }, onClick = { groupMenu = true; viewMenu = false })
-                            }
-                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                SortMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label + if (sortMode == mode.name) " ✓" else "") }, onClick = { sortMode = mode.name; sortMenu = false }) }
-                            }
-                            DropdownMenu(expanded = filterMenu, onDismissRequest = { filterMenu = false }) {
-                                FilterMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label + if (filterMode == mode.name) " ✓" else "") }, onClick = { filterMode = mode.name; filterMenu = false }) }
-                            }
-                            DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
-                                GroupMode.values().forEach { mode -> DropdownMenuItem(text = { Text(mode.label + if (groupMode == mode.name) " ✓" else "") }, onClick = { groupMode = mode.name; groupMenu = false }) }
-                            }
-                        }
-                        IconButton(onClick = { refreshKey++ }) { Text("↻") }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(
-                            onClick = { currentDocument = parents.firstOrNull(); parents = emptyList(); searchQuery = "" },
-                            enabled = parents.isNotEmpty()
-                        ) { Text(storageLocations.firstOrNull { it.rootUri == rootUri }?.name ?: "Root") }
-                        parents.forEachIndexed { index, folder ->
-                            Text("›", coloe breadcrumb trail, and icon actions.
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text("Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = { searchExpanded = !searchExpanded; if (!searchExpanded) searchQuery = "" }) {
                             Text("⌕", style = MaterialTheme.typography.titleLarge)
@@ -757,7 +696,7 @@ fun AkiFilesApp() {
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            modifier = Modifier.fillMaxWidth().height(54.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                             singleLine = true,
                             label = { Text("Search files and folders") },
                             leadingIcon = { Text("⌕") },
@@ -767,6 +706,105 @@ fun AkiFilesApp() {
                         )
                     }
                 }
+            }
+        } else null
+    ) { padding ->
+        when (activeDestination) {
+            AppDestination.DASHBOARD -> Box(Modifier.fillMaxSize().padding(padding)) {
+                AppDashboardPage(onNavigate = { destination -> activeDestinationName = destination.name })
+            }
+            AppDestination.STORAGE -> Column(
+                Modifier.fillMaxSize().padding(padding).padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+            if (globalDiscoveryVisible) {
+                GlobalDiscoveryPanel(
+                    files = globalFiles,
+                    loading = globalLoading,
+                    selectedUris = selectedUris,
+                    onToggleSelection = { uri -> if (uri in selectedUris) selectedUris.remove(uri) else selectedUris.add(uri) },
+                    onBack = { globalDiscoveryVisible = false; selectedUris.clear() },
+                    onRefresh = { refreshKey++ },
+                    onCopy = { pendingMove = false; destinationBrowserVisible = true },
+                    onMove = { pendingMove = true; destinationBrowserVisible = true },
+                    onOpen = { item -> openDocument(context, item.document) }
+                )
+            } else if (rootUri == null) {
+                if (statsVisible) {
+                    StorageStatisticsPanel(
+                        locationName = statsLocationName,
+                        locations = storageLocations,
+                        statistics = storageStats,
+                        loading = statsLoading,
+                        onBack = { statsVisible = false },
+                        onRefresh = { storageLocations = StorageLocationRegistry.discover(context); refreshKey++ },
+                        onOpenLocation = { location ->
+                            if (location.root != null && !location.needsUserGrant) {
+                                rootUri = location.rootUri
+                                statsLocationName = location.name
+                                statsVisible = false
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                }
+                            } else {
+                                errorMessage = "Choose the root of " + location.name + " using Android's storage picker."
+                                folderPicker.launch(null)
+                            }
+                        }
+                    )
+                } else {
+                    StorageHomePanel(
+                        locations = storageLocations,
+                        onOpen = { location ->
+                            if (location.root != null && !location.needsUserGrant) rootUri = location.rootUri
+                            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                }
+                            } else {
+                                errorMessage = "Choose the root of " + location.name + " using Android's storage picker."
+                                folderPicker.launch(null)
+                            }
+                        },
+                        onAnalyze = { location ->
+                            statsLocationName = location.name
+                            rootUri = location.rootUri
+                            statsVisible = true
+                        },
+                        onAddLocation = { folderPicker.launch(null) },
+                        onGlobalDiscovery = { selectedUris.clear(); globalDiscoveryVisible = true },
+                        onEnableFullAccess = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                }
+                            } else folderPicker.launch(null)
+                        },
+                        allFilesAccessGranted = allFilesAccessGranted,
+                        onRefresh = { storageLocations = StorageLocationRegistry.discover(context) }
+                    )
+                }
+            } else if (statsVisible) {
+                StorageStatisticsPanel(
+                    locationName = statsLocationName,
+                    locations = storageLocations,
+                    statistics = storageStats,
+                    loading = statsLoading,
+                    onBack = { statsVisible = false },
+                    onRefresh = { refreshKey++ },
+                    onOpenLocation = { location ->
+                        if (location.root != null && !location.needsUserGrant) {
+                            rootUri = location.rootUri
+                            statsVisible = true
+                        } else folderPicker.launch(null)
+                    }
+                )
+            } else {
+
 
                 if (selected.isNotEmpty()) {
                     Row(
