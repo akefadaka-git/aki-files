@@ -127,7 +127,7 @@ fun MediaPlayerDialog(
         }, context.mainExecutor)
         onDispose {
             val connected = controller
-            if (connected != null) connected.release() else future?.cancel(false)
+            if (future != null) MediaController.releaseFuture(future)
             controller = null
         }
     }
@@ -215,6 +215,8 @@ fun MediaPlayerDialog(
         }
     }
 
+    val waveformColor = MaterialTheme.colorScheme.primary
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -281,7 +283,7 @@ fun MediaPlayerDialog(
                                 val barHeight = (size.height * (0.08f + amplitude * 0.88f)).coerceAtLeast(4f)
                                 val x = gap + i * gap * 2f
                                 drawLine(
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = waveformColor,
                                     start = Offset(x, (size.height - barHeight) / 2f),
                                     end = Offset(x, (size.height + barHeight) / 2f),
                                     strokeWidth = stroke,
