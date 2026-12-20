@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
@@ -1129,7 +1130,12 @@ private fun FileTile(doc: DocumentFile, selected: Boolean, selectionMode: Boolea
                     Checkbox(checked = selected, onCheckedChange = { onSelect(doc) })
                 }
             }
-            Text(fileIcon(doc), style = when (scale) { ItemScale.SMALL -> MaterialTheme.typography.titleMedium; ItemScale.MEDIUM -> MaterialTheme.typography.headlineSmall; ItemScale.LARGE -> MaterialTheme.typography.headlineMedium; ItemScale.EXTRA_LARGE -> MaterialTheme.typography.displaySmall }, modifier = Modifier.padding(vertical = 5.dp))
+            Text(
+                fileIcon(doc),
+                fontSize = scale.iconSize.sp,
+                lineHeight = (scale.iconSize + 8).sp,
+                modifier = Modifier.padding(vertical = (scale.iconSize / 8).dp)
+            )
             Text(doc.name ?: "Unnamed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(if (doc.isDirectory) "Folder" else formatSize(doc.length()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             FileContextMenu(doc, expanded = contextMenuExpanded, onExpandedChange = { contextMenuExpanded = it }, onOpen = onOpen, onAction = onContextAction)
