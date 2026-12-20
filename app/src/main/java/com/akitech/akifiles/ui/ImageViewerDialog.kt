@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.TransformableState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,11 +17,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.NavigateBefore
+import androidx.compose.material.icons.filled.NavigateNext
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -42,9 +50,11 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.sqrt
 
 private const val MAX_IMAGE_EDGE = 4096
 private const val MAX_IMAGE_PIXELS = 12_000_000L
+private const val IMAGE_SWIPE_THRESHOLD = 80f
 
 @Composable
 fun ImageViewerDialog(
@@ -53,6 +63,7 @@ fun ImageViewerDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    if (images.isEmpty()) return
     var index by remember(images, startIndex) { mutableIntStateOf(startIndex.coerceIn(images.indices)) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -99,7 +110,7 @@ fun ImageViewerDialog(
                         val scaleFactor = minOf(
                             MAX_IMAGE_EDGE.toFloat() / width,
                             MAX_IMAGE_EDGE.toFloat() / height,
-                            kotlin.math.sqrt(MAX_IMAGE_PIXELS.toFloat() / (width.toFloat() * height))
+                            sqrt(MAX_IMAGE_PIXELS.toFloat() / (width.toFloat() * height))
                         ).coerceAtMost(1f)
                         decoder.setTargetSize(
                             (width * scaleFactor).toInt().coerceAtLeast(1),
@@ -128,19 +139,43 @@ fun ImageViewerDialog(
         }
     }
 
-    if (images.isEmpty()) return
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(images.getOrNull(index)?.name ?: "Gallery", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(images.getOrNull(index)?.name ?: "Gallery", modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     Text("${index + 1} / ${images.size}", style = MaterialTheme.typography.labelMedium)
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, contentDescription = "Close image viewer") }
                 }
-                Box(modifier = Modifier.weight(1f).fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .pointerInput(index, scale, images.size) {
+                            var dragTotal = 0f
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    if (scale <= 1.05f) dragTotal += dragAmount
+                                },
+                                onDragEnd = {
+                                    if (scale <= 1.05f) {
+                                        when {
+                                            dragTotal <= -IMAGE_SWIPE_THRESHOLD && index < images.lastIndex -> index++
+                                            dragTotal >= IMAGE_SWIPE_THRESHOLD && index > 0 -> index--
+                                        }
+                                    }
+                                    dragTotal = 0f
+                                },
+                                onDragCancel = { dragTotal = 0f }
+                            )
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
                     when {
                         loading -> CircularProgressIndicator()
-                        loadError != null -> Text(loadError.orEmpty(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(20.dp))
+                        loadError != null -> Text(loadError.orEmpty(), color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(20.dp))
                         bitmap != null -> Image(
                             bitmap = bitmap!!.asImageBitmap(),
                             contentDescription = images[index].name,
@@ -157,12 +192,21 @@ fun ImageViewerDialog(
                         )
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { if (index > 0) index-- }, enabled = index > 0) { Text("Previous") }
-                    TextButton(onClick = { scale = 1f; rotation = 0f; panX = 0f; panY = 0f }) { Text("Reset view") }
-                    TextButton(onClick = { if (index < images.lastIndex) index++ }, enabled = index < images.lastIndex) { Text("Next") }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { if (index > 0) index-- }, enabled = index > 0) {
+                        Icon(Icons.Filled.NavigateBefore, contentDescription = "Previous image")
+                    }
+                    IconButton(onClick = { scale = 1f; rotation = 0f; panX = 0f; panY = 0f }) {
+                        Icon(Icons.Filled.RestartAlt, contentDescription = "Reset zoom and rotation")
+                    }
+                    IconButton(onClick = { if (index < images.lastIndex) index++ }, enabled = index < images.lastIndex) {
+                        Icon(Icons.Filled.NavigateNext, contentDescription = "Next image")
+                    }
                 }
-                Text("Pinch to zoom • Drag to pan • Rotate with two fingers", modifier = Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Swipe left or right for images • Pinch to zoom • Drag to pan • Rotate with two fingers",
+                    modifier = Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
