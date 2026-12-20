@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,7 +74,11 @@ import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import com.akitech.akifiles.MainActivity
 import com.akitech.akifiles.media.MusicPlaybackService
+import com.akitech.akifiles.storage.BuiltInViewer
+import com.akitech.akifiles.storage.FileOpenRouter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ExecutionException
 
 @UnstableApi
@@ -87,6 +93,7 @@ fun MediaPlayerDialog(
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var connectionError by remember { mutableStateOf<String?>(null) }
     var playbackError by remember(document.uri) { mutableStateOf<String?>(null) }
+    var currentTrackName by remember(document.uri) { mutableStateOf(document.name ?: if (isVideo) "Video" else "Audio track") }
     var isPlaying by remember { mutableStateOf(false) }
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
@@ -137,17 +144,33 @@ fun MediaPlayerDialog(
         val player = controller ?: return@LaunchedEffect
         val currentUri = player.currentMediaItem?.localConfiguration?.uri
         if (currentUri != document.uri) {
-            val metadata = MediaMetadata.Builder()
-                .setTitle(document.name ?: if (isVideo) "Video" else "Audio track")
-                .setArtist("AKI FILES")
-                .build()
-            player.setMediaItem(MediaItem.Builder().setUri(document.uri).setMediaMetadata(metadata).build())
+            val expectedViewer = if (isVideo) BuiltInViewer.VIDEO else BuiltInViewer.AUDIO
+            val queue = withContext(Dispatchers.IO) {
+                val siblings = runCatching {
+                    document.parentFile?.listFiles()
+                        ?.filter { !it.isDirectory && FileOpenRouter.resolve(it.type, it.name).viewer == expectedViewer }
+                        ?.sortedBy { it.name.orEmpty().lowercase() }
+                }.getOrNull()
+                siblings?.takeIf { files -> files.any { it.uri == document.uri } } ?: listOf(document)
+            }
+            val mediaItems = queue.map { item ->
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(item.name ?: if (isVideo) "Video" else "Audio track")
+                    .setArtist("AKI FILES")
+                    .build()
+                MediaItem.Builder().setUri(item.uri).setMediaMetadata(metadata).build()
+            }
+            val startIndex = queue.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
+            player.setMediaItems(mediaItems, startIndex, 0L)
             player.prepare()
             player.play()
         } else if (player.playbackState == Player.STATE_IDLE) {
             player.prepare()
             player.play()
         }
+        currentTrackName = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: currentTrackName
+        repeatEnabled = player.repeatMode == Player.REPEAT_MODE_ONE
+        shuffleEnabled = player.shuffleModeEnabled
     }
 
     DisposableEffect(controller) {
@@ -165,6 +188,15 @@ fun MediaPlayerDialog(
             }
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 duration = player.duration.coerceAtLeast(0L)
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                currentTrackName = mediaItem?.mediaMetadata?.title?.toString() ?: currentTrackName
+            }
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                repeatEnabled = repeatMode == Player.REPEAT_MODE_ONE
+            }
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                shuffleEnabled = shuffleModeEnabled
             }
         }
         player.addListener(listener)
@@ -223,7 +255,7 @@ fun MediaPlayerDialog(
             Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        document.name ?: if (isVideo) "Video player" else "Music player",
+                        currentTrackName,
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1
@@ -271,7 +303,7 @@ fun MediaPlayerDialog(
                         Icon(Icons.Filled.GraphicEq, contentDescription = "Audio waveform", tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(42.dp))
                         Text("NOW PLAYING", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        Text(document.name ?: "Audio track", style = MaterialTheme.typography.titleLarge, maxLines = 2)
+                        Text(currentTrackName, style = MaterialTheme.typography.titleLarge, maxLines = 2)
                         Canvas(modifier = Modifier.fillMaxWidth().height(132.dp).padding(vertical = 12.dp)) {
                             val data = waveform
                             val count = 64
@@ -323,6 +355,10 @@ fun MediaPlayerDialog(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { controller?.seekToPreviousMediaItem() },
+                        enabled = controller?.hasPreviousMediaItem() == true) {
+                        Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous track")
+                    }
                     IconButton(onClick = { controller?.seekTo(((controller?.currentPosition ?: 0L) - 10_000L).coerceAtLeast(0L)) }) {
                         Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds")
                     }
@@ -336,6 +372,10 @@ fun MediaPlayerDialog(
                         player.seekTo((player.currentPosition + 10_000L).coerceAtMost(end))
                     }) {
                         Icon(Icons.Filled.Forward10, contentDescription = "Forward 10 seconds")
+                    }
+                    IconButton(onClick = { controller?.seekToNextMediaItem() },
+                        enabled = controller?.hasNextMediaItem() == true) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = "Next track")
                     }
                 }
 
