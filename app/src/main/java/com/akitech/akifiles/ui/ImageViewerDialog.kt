@@ -155,8 +155,10 @@ fun ImageViewerDialog(
                             var dragTotal = 0f
                             detectHorizontalDragGestures(
                                 onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    if (scale <= 1.05f) dragTotal += dragAmount
+                                    if (scale <= 1.05f) {
+                                        change.consume()
+                                        dragTotal += dragAmount
+                                    }
                                 },
                                 onDragEnd = {
                                     if (scale <= 1.05f) {
