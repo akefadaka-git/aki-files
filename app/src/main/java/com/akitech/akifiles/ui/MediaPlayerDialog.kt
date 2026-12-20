@@ -7,11 +7,16 @@ import android.content.ContextWrapper
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
 import android.media.audiofx.Visualizer
+import android.media.audiofx.Equalizer
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,10 +52,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -69,10 +77,13 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.AspectRatioFrameLayout
 import com.akitech.akifiles.MainActivity
 import com.akitech.akifiles.media.MusicPlaybackService
 import com.akitech.akifiles.storage.BuiltInViewer
@@ -106,6 +117,20 @@ fun MediaPlayerDialog(
     var speedMenu by remember { mutableStateOf(false) }
     var timerMenu by remember { mutableStateOf(false) }
     var sleepTimerMinutes by remember { mutableStateOf(0) }
+    var availableTracks by remember { mutableStateOf(emptyList<Tracks.Group>()) }
+    var audioMenuExpanded by remember { mutableStateOf(false) }
+    var subtitleMenuExpanded by remember { mutableStateOf(false) }
+    var qualityMenuExpanded by remember { mutableStateOf(false) }
+    var playlistMenuExpanded by remember { mutableStateOf(false) }
+    var resizeMenuExpanded by remember { mutableStateOf(false) }
+    var videoResizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var fullScreen by remember { mutableStateOf(false) }
+    var originalOrientation by remember { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
+    var originalSystemUiVisibility by remember { mutableIntStateOf(0) }
+    var equalizerEffect by remember { mutableStateOf<Equalizer?>(null) }
+    var equalizerPresets by remember { mutableStateOf(emptyList<Pair<Short, String>>()) }
+    var equalizerError by remember { mutableStateOf<String?>(null) }
+    var equalizerMenuExpanded by remember { mutableStateOf(false) }
     var waveform by remember { mutableStateOf(ByteArray(0)) }
     var visualizerError by remember { mutableStateOf<String?>(null) }
     var hasAudioPermission by remember {
@@ -114,6 +139,36 @@ fun MediaPlayerDialog(
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasAudioPermission = granted
         if (!granted) visualizerError = "Microphone permission is needed for live playback visualization. No audio is recorded or saved."
+    }
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val player = controller
+        if (uri != null && player != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val extension = uri.lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase()
+            val subtitleMime = when (extension) {
+                "srt" -> "application/x-subrip"
+                "vtt" -> "text/vtt"
+                "ass", "ssa" -> "text/x-ssa"
+                else -> context.contentResolver.getType(uri) ?: "text/vtt"
+            }
+            runCatching {
+                val current = player.currentMediaItem ?: error("No video is currently loaded.")
+                val currentIndex = player.currentMediaItemIndex
+                val currentPosition = player.currentPosition
+                val subtitle = MediaItem.SubtitleConfiguration.Builder(uri)
+                    .setMimeType(subtitleMime)
+                    .setLanguage("und")
+                    .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                    .build()
+                val updated = current.buildUpon().setSubtitleConfigurations(listOf(subtitle)).build()
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+                player.replaceMediaItem(currentIndex, updated)
+                player.prepare()
+                player.seekTo(currentIndex, currentPosition)
+                player.play()
+            }.onFailure { playbackError = it.message ?: "Could not attach this subtitle file." }
+        }
     }
 
     DisposableEffect(context) {
@@ -162,7 +217,9 @@ fun MediaPlayerDialog(
                 MediaItem.Builder().setUri(item.uri).setMediaMetadata(metadata).build()
             }
             val startIndex = queue.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
-            player.setMediaItems(mediaItems, startIndex, 0L)
+            val resumePosition = context.getSharedPreferences("aki_media_resume", Context.MODE_PRIVATE)
+                .getLong(document.uri.toString(), 0L)
+            player.setMediaItems(mediaItems, startIndex, resumePosition.coerceAtLeast(0L))
             player.prepare()
             player.play()
         } else if (player.playbackState == Player.STATE_IDLE) {
@@ -199,10 +256,14 @@ fun MediaPlayerDialog(
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 shuffleEnabled = shuffleModeEnabled
             }
+            override fun onTracksChanged(tracks: Tracks) {
+                availableTracks = tracks.groups.filter { it.isSupported }
+            }
         }
         player.addListener(listener)
         isPlaying = player.isPlaying
         duration = player.duration.coerceAtLeast(0L)
+        availableTracks = player.currentTracks.groups.filter { it.isSupported }
         onDispose { player.removeListener(listener) }
     }
 
@@ -212,8 +273,14 @@ fun MediaPlayerDialog(
             if (player != null && !seeking) {
                 position = player.currentPosition.coerceAtLeast(0L)
                 duration = player.duration.coerceAtLeast(0L)
+                val uri = player.currentMediaItem?.localConfiguration?.uri
+                if (uri != null && player.duration > 0L) {
+                    val savedPosition = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
+                    context.getSharedPreferences("aki_media_resume", Context.MODE_PRIVATE)
+                        .edit().putLong(uri.toString(), savedPosition).apply()
+                }
             }
-            delay(350)
+            delay(1000)
         }
     }
 
@@ -267,6 +334,43 @@ fun MediaPlayerDialog(
         }
     }
 
+    DisposableEffect(controller, isVideo) {
+        val player = controller
+        if (isVideo || player == null) return@DisposableEffect onDispose { }
+        var effect: Equalizer? = null
+        fun attachEqualizer(sessionId: Int) {
+            runCatching { effect?.release() }
+            effect = null
+            equalizerEffect = null
+            equalizerPresets = emptyList()
+            if (sessionId == C.AUDIO_SESSION_ID_UNSET) return
+            try {
+                val created = Equalizer(0, sessionId)
+                created.enabled = true
+                effect = created
+                equalizerEffect = created
+                equalizerPresets = (0 until created.numberOfPresets.toInt()).map { index ->
+                    index.toShort() to created.getPresetName(index.toShort())
+                }
+                equalizerError = null
+            } catch (error: Exception) {
+                equalizerError = error.message ?: "The device audio equalizer is unavailable."
+            }
+        }
+        val listener = object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                attachEqualizer(audioSessionId)
+            }
+        }
+        player.addListener(listener)
+        attachEqualizer(player.audioSessionId)
+        onDispose {
+            player.removeListener(listener)
+            runCatching { effect?.release() }
+            if (equalizerEffect === effect) equalizerEffect = null
+        }
+    }
+
     val waveformColor = MaterialTheme.colorScheme.primary
 
     val playerContent: @Composable () -> Unit = {
@@ -297,7 +401,21 @@ fun MediaPlayerDialog(
                         }
                     }
                 } else if (isVideo) {
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                            .pointerInput(controller, duration) {
+                                detectTapGestures(onDoubleTap = { offset ->
+                                    val player = controller ?: return@detectTapGestures
+                                    val target = if (offset.x < size.width / 2f) {
+                                        (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                                    } else {
+                                        (player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))
+                                    }
+                                    player.seekTo(target)
+                                })
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
                         androidx.compose.ui.viewinterop.AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { viewContext ->
@@ -308,9 +426,14 @@ fun MediaPlayerDialog(
                                     )
                                     useController = false
                                     player = controller
+                                    setResizeMode(videoResizeMode)
+                                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                                 }
                             },
-                            update = { it.player = controller }
+                            update = {
+                                it.player = controller
+                                it.setResizeMode(videoResizeMode)
+                            }
                         )
                     }
                 } else {
@@ -352,6 +475,55 @@ fun MediaPlayerDialog(
                     }
                 }
 
+                if (!isVideo) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box {
+                            TextButton(onClick = { equalizerMenuExpanded = true }) { Text("Equalizer") }
+                            DropdownMenu(expanded = equalizerMenuExpanded, onDismissRequest = { equalizerMenuExpanded = false }) {
+                                if (equalizerPresets.isEmpty()) {
+                                    DropdownMenuItem(text = { Text("No device presets available") }, onClick = { equalizerMenuExpanded = false })
+                                }
+                                equalizerPresets.forEach { (preset, name) ->
+                                    DropdownMenuItem(text = { Text(name) }, onClick = {
+                                        runCatching { equalizerEffect?.usePreset(preset) }
+                                            .onFailure { equalizerError = it.message ?: "Could not apply this preset." }
+                                        equalizerMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                        Box {
+                            TextButton(onClick = { playlistMenuExpanded = true }) { Text("Playlist") }
+                            DropdownMenu(expanded = playlistMenuExpanded, onDismissRequest = { playlistMenuExpanded = false }) {
+                                val player = controller
+                                if (player == null || player.mediaItemCount == 0) {
+                                    DropdownMenuItem(text = { Text("Playlist is empty") }, onClick = { playlistMenuExpanded = false })
+                                } else {
+                                    repeat(player.mediaItemCount) { itemIndex ->
+                                        val title = player.getMediaItemAt(itemIndex).mediaMetadata.title?.toString()
+                                            ?: "Media ${itemIndex + 1}"
+                                        DropdownMenuItem(
+                                            text = { Text(if (itemIndex == player.currentMediaItemIndex) "▶ $title" else title) },
+                                            onClick = {
+                                                player.seekToDefaultPosition(itemIndex)
+                                                player.play()
+                                                playlistMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    equalizerError?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+
                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Slider(
                         value = (if (seeking) seekPosition else position).toFloat().coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
@@ -370,6 +542,156 @@ fun MediaPlayerDialog(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(formatPlaybackTime(if (seeking) seekPosition else position), style = MaterialTheme.typography.labelSmall)
                         Text(formatPlaybackTime(duration), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
+                if (isVideo) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box {
+                            TextButton(onClick = { audioMenuExpanded = true }) { Text("Audio track") }
+                            DropdownMenu(expanded = audioMenuExpanded, onDismissRequest = { audioMenuExpanded = false }) {
+                                val player = controller
+                                val groups = availableTracks.filter { it.type == C.TRACK_TYPE_AUDIO }
+                                if (groups.isEmpty()) DropdownMenuItem(text = { Text("No alternate audio tracks") }, onClick = { audioMenuExpanded = false })
+                                groups.forEach { group ->
+                                    repeat(group.length) { trackIndex ->
+                                        val format = group.getTrackFormat(trackIndex)
+                                        val title = listOfNotNull(format.label, format.language, format.channelCount.takeIf { it > 0 }?.let { "$it ch" })
+                                            .distinct().joinToString(" • ").ifBlank { "Audio ${trackIndex + 1}" }
+                                        DropdownMenuItem(
+                                            text = { Text(title) },
+                                            enabled = group.isTrackSupported(trackIndex),
+                                            onClick = {
+                                                player?.let {
+                                                    it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                                                        .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+                                                        .build()
+                                                }
+                                                audioMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Box {
+                            TextButton(onClick = { subtitleMenuExpanded = true }) { Text("Subtitles") }
+                            DropdownMenu(expanded = subtitleMenuExpanded, onDismissRequest = { subtitleMenuExpanded = false }) {
+                                DropdownMenuItem(text = { Text("Off") }, onClick = {
+                                    controller?.let {
+                                        it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                                    }
+                                    subtitleMenuExpanded = false
+                                })
+                                availableTracks.filter { it.type == C.TRACK_TYPE_TEXT }.forEach { group ->
+                                    repeat(group.length) { trackIndex ->
+                                        val format = group.getTrackFormat(trackIndex)
+                                        val title = listOfNotNull(format.label, format.language)
+                                            .distinct().joinToString(" • ").ifBlank { "Subtitle ${trackIndex + 1}" }
+                                        DropdownMenuItem(
+                                            text = { Text(title) },
+                                            enabled = group.isTrackSupported(trackIndex),
+                                            onClick = {
+                                                controller?.let {
+                                                    it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+                                                        .build()
+                                                }
+                                                subtitleMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                                DropdownMenuItem(text = { Text("Load external subtitle…") }, onClick = {
+                                    subtitleMenuExpanded = false
+                                    subtitlePicker.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain", "application/octet-stream"))
+                                })
+                            }
+                        }
+                        Box {
+                            TextButton(onClick = { qualityMenuExpanded = true }) { Text("Quality") }
+                            DropdownMenu(expanded = qualityMenuExpanded, onDismissRequest = { qualityMenuExpanded = false }) {
+                                availableTracks.filter { it.type == C.TRACK_TYPE_VIDEO }.forEach { group ->
+                                    repeat(group.length) { trackIndex ->
+                                        val format = group.getTrackFormat(trackIndex)
+                                        val title = if (format.height > 0) "${format.height}p" else format.label ?: "Video ${trackIndex + 1}"
+                                        DropdownMenuItem(
+                                            text = { Text(title) },
+                                            enabled = group.isTrackSupported(trackIndex),
+                                            onClick = {
+                                                controller?.let {
+                                                    it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                                                        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+                                                        .build()
+                                                }
+                                                qualityMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Box {
+                            TextButton(onClick = { resizeMenuExpanded = true }) { Text("Aspect") }
+                            DropdownMenu(expanded = resizeMenuExpanded, onDismissRequest = { resizeMenuExpanded = false }) {
+                                listOf(
+                                    "Fit" to AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                                    "Crop" to AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                                    "Stretch" to AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                ).forEach { (label, mode) ->
+                                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                                        videoResizeMode = mode
+                                        resizeMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                        TextButton(onClick = {
+                            val activity = context.findActivity()
+                            if (activity != null) {
+                                if (!fullScreen) {
+                                    originalOrientation = activity.requestedOrientation
+                                    originalSystemUiVisibility = activity.window.decorView.systemUiVisibility
+                                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                    activity.window.decorView.systemUiVisibility = (
+                                        android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                                            android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                                            android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                        )
+                                } else {
+                                    activity.requestedOrientation = originalOrientation
+                                    activity.window.decorView.systemUiVisibility = originalSystemUiVisibility
+                                }
+                                fullScreen = !fullScreen
+                            }
+                        }) { Text(if (fullScreen) "Exit full screen" else "Full screen") }
+                        TextButton(onClick = { playlistMenuExpanded = true }) { Text("Playlist") }
+                        DropdownMenu(expanded = playlistMenuExpanded, onDismissRequest = { playlistMenuExpanded = false }) {
+                            val player = controller
+                            if (player == null || player.mediaItemCount == 0) {
+                                DropdownMenuItem(text = { Text("Playlist is empty") }, onClick = { playlistMenuExpanded = false })
+                            } else {
+                                repeat(player.mediaItemCount) { itemIndex ->
+                                    val title = player.getMediaItemAt(itemIndex).mediaMetadata.title?.toString()
+                                        ?: "Media ${itemIndex + 1}"
+                                    DropdownMenuItem(
+                                        text = { Text(if (itemIndex == player.currentMediaItemIndex) "▶ $title" else title) },
+                                        onClick = {
+                                            player.seekToDefaultPosition(itemIndex)
+                                            player.play()
+                                            playlistMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -440,7 +762,7 @@ fun MediaPlayerDialog(
 
                 playbackError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Text(
-                    if (isVideo) "Video controls • Picture-in-picture • Background audio notification"
+                    if (isVideo) "Double-tap left/right to seek • PiP • audio/subtitle tracks • quality • aspect ratio • playlist"
                     else "Background playback stays active after closing this player. Use the media notification or lock-screen controls.",
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                     style = MaterialTheme.typography.labelSmall,
@@ -455,6 +777,15 @@ fun MediaPlayerDialog(
     } else {
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             playerContent()
+        }
+    }
+    DisposableEffect(context, fullScreen) {
+        onDispose {
+            if (fullScreen) {
+                val activity = context.findActivity()
+                activity?.requestedOrientation = originalOrientation
+                activity?.window?.decorView?.systemUiVisibility = originalSystemUiVisibility
+            }
         }
     }
 }
