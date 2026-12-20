@@ -1576,20 +1576,36 @@ private fun launchExternalViewer(
     document: DocumentFile,
     chooser: Boolean
 ) {
-    val route = FileOpenRouter.resolve(document.type, document.name)
-    val mime = route.effectiveMimeType ?: "*/*"
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(document.uri, mime)
-        clipData = android.content.ClipData.newRawUri(document.name ?: "File", document.uri)
+    val resolverMime = runCatching { context.contentResolver.getType(document.uri) }.getOrNull()
+        ?.takeIf { it.isNotBlank() && it != "*/*" && it != "application/octet-stream" }
+    val route = FileOpenRouter.resolve(resolverMime ?: document.type, document.name)
+    val mime = resolverMime ?: route.effectiveMimeType ?: "*/*"
+
+    fun viewIntent(type: String) = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(document.uri, type)
+        addCategory(Intent.CATEGORY_DEFAULT)
+        clipData = android.content.ClipData.newUri(context.contentResolver, document.name ?: "File", document.uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+
     try {
-        val launchIntent = if (chooser) Intent.createChooser(intent, "Open with") else intent
+        var intent = viewIntent(mime)
+        var handlers = context.packageManager.queryIntentActivities(intent, 0)
+        // Some Android providers expose only a generic MIME type. Retry with a
+        // wildcard only when the more precise MIME type has no installed handler.
+        if (handlers.isEmpty() && mime != "*/*") {
+            intent = viewIntent("*/*")
+            handlers = context.packageManager.queryIntentActivities(intent, 0)
+        }
+        if (handlers.isEmpty()) throw ActivityNotFoundException("No installed app advertises a compatible file handler.")
+        val launchIntent = if (chooser) Intent.createChooser(intent, "Open with").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } else intent
         context.startActivity(launchIntent)
     } catch (exception: Exception) {
         val message = when (exception) {
             is ActivityNotFoundException -> if (chooser) {
-                "No compatible app is installed for this file type."
+                "No installed app can open this file. Install a compatible app or choose another file type."
             } else {
                 "No installed app can open this file type. Use Open with to choose another app."
             }
