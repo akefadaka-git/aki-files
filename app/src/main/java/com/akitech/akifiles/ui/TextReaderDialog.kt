@@ -31,6 +31,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.rememberCoroutineScope
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -43,6 +45,7 @@ private const val MAX_TEXT_EDIT_BYTES = 1_048_576
 @Composable
 fun TextReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var original by remember(document.uri) { mutableStateOf<String?>(null) }
     var content by remember(document.uri) { mutableStateOf<String?>(null) }
     var error by remember(document.uri) { mutableStateOf<String?>(null) }
@@ -139,14 +142,24 @@ fun TextReaderDialog(document: DocumentFile, onDismiss: () -> Unit) {
                             saving = true
                             saveError = null
                             val updated = content.orEmpty()
-                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                            scope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     runCatching {
                                         val bytes = updated.toByteArray(StandardCharsets.UTF_8)
                                         require(bytes.size <= MAX_TEXT_EDIT_BYTES) { "Edited text exceeds the 1 MiB safety limit." }
                                         val output = context.contentResolver.openOutputStream(document.uri, "wt")
                                             ?: throw IOException("The provider does not allow this file to be edited.")
-                                        output.use { it.write(bytes); it.flush() }
+                                        try {
+                                            output.use { it.write(bytes); it.flush() }
+                                        } catch (writeFailure: Exception) {
+                                            runCatching {
+                                                context.contentResolver.openOutputStream(document.uri, "wt")?.use {
+                                                    it.write(original.orEmpty().toByteArray(StandardCharsets.UTF_8))
+                                                    it.flush()
+                                                } ?: throw IOException("The provider could not restore the original text.")
+                                            }
+                                            throw writeFailure
+                                        }
                                     }
                                 }
                                 result.onSuccess {

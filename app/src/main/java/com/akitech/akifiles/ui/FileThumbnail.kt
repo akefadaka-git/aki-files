@@ -74,9 +74,14 @@ fun FileThumbnail(
                             retriever.setDataSource(context, document.uri)
                             val bytes = if (route.viewer == BuiltInViewer.AUDIO) retriever.embeddedPicture else null
                             if (bytes != null) {
-                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                decodeBoundedThumbnail(bytes)
                             } else if (route.viewer == BuiltInViewer.VIDEO) {
-                                retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                retriever.getScaledFrameAtTime(
+                                    0L,
+                                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                    THUMBNAIL_MAX_EDGE,
+                                    THUMBNAIL_MAX_EDGE
+                                )
                             } else null
                         } finally {
                             retriever.release()
@@ -108,4 +113,21 @@ fun FileThumbnail(
             Text(fallback, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         }
     }
+}
+
+private fun decodeBoundedThumbnail(bytes: ByteArray): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > THUMBNAIL_MAX_EDGE ||
+        bounds.outHeight / sample > THUMBNAIL_MAX_EDGE ||
+        (bounds.outWidth.toLong() / sample) * (bounds.outHeight.toLong() / sample) > THUMBNAIL_MAX_PIXELS
+    ) sample *= 2
+    return BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply { inSampleSize = sample }
+    )
 }
