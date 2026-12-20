@@ -118,15 +118,16 @@ fun MediaPlayerDialog(
             connectionError = error.message ?: "The playback service could not start."
             null
         }
-        future?.addListener({
-            try {
-                controller = future.get()
-            } catch (error: Exception) {
-                connectionError = (error.cause ?: error).message ?: "Could not connect to the playback service."
-            }
-        }, context.mainExecutor)
+        future?.let { pending ->
+            pending.addListener({
+                try {
+                    controller = pending.get()
+                } catch (error: Exception) {
+                    connectionError = (error.cause ?: error).message ?: "Could not connect to the playback service."
+                }
+            }, context.mainExecutor)
+        }
         onDispose {
-            val connected = controller
             if (future != null) MediaController.releaseFuture(future)
             controller = null
         }
