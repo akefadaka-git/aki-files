@@ -1,18 +1,47 @@
 package com.akitech.akifiles.ui
 
+import android.Manifest
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.audiofx.Visualizer
 import android.view.ViewGroup
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,37 +52,102 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
+import com.akitech.akifiles.media.MusicPlaybackService
 import kotlinx.coroutines.delay
+import java.util.concurrent.ExecutionException
 
 @UnstableApi
 @Composable
 fun MediaPlayerDialog(
     document: DocumentFile,
     isVideo: Boolean,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onEnterPictureInPicture: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val exoPlayer = remember(document.uri) { ExoPlayer.Builder(context).build() }
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+    var connectionError by remember { mutableStateOf<String?>(null) }
     var playbackError by remember(document.uri) { mutableStateOf<String?>(null) }
-    var isPlaying by remember(document.uri) { mutableStateOf(false) }
-    var duration by remember(document.uri) { mutableLongStateOf(0L) }
-    var position by remember(document.uri) { mutableLongStateOf(0L) }
-    var seeking by remember(document.uri) { mutableStateOf(false) }
-    var seekPosition by remember(document.uri) { mutableLongStateOf(0L) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var position by remember { mutableLongStateOf(0L) }
+    var seeking by remember { mutableStateOf(false) }
+    var seekPosition by remember { mutableLongStateOf(0L) }
+    var speed by remember { mutableStateOf(1f) }
+    var repeatEnabled by remember { mutableStateOf(false) }
+    var shuffleEnabled by remember { mutableStateOf(false) }
+    var speedMenu by remember { mutableStateOf(false) }
+    var timerMenu by remember { mutableStateOf(false) }
+    var sleepTimerMinutes by remember { mutableStateOf(0) }
+    var waveform by remember { mutableStateOf(ByteArray(0)) }
+    var visualizerError by remember { mutableStateOf<String?>(null) }
+    var hasAudioPermission by remember {
+        mutableStateOf(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasAudioPermission = granted
+        if (!granted) visualizerError = "Microphone permission is needed for live playback visualization. No audio is recorded or saved."
+    }
 
-    DisposableEffect(exoPlayer, document.uri) {
+    DisposableEffect(context) {
+        val serviceIntent = Intent(context, MusicPlaybackService::class.java)
+        val future = try {
+            context.startService(serviceIntent)
+            val token = SessionToken(context, ComponentName(context, MusicPlaybackService::class.java))
+            MediaController.Builder(context, token).buildAsync()
+        } catch (error: Exception) {
+            connectionError = error.message ?: "The playback service could not start."
+            null
+        }
+        future?.addListener({
+            try {
+                controller = future.get()
+            } catch (error: Exception) {
+                connectionError = (error.cause ?: error).message ?: "Could not connect to the playback service."
+            }
+        }, context.mainExecutor)
+        onDispose {
+            val connected = controller
+            if (connected != null) connected.release() else future?.cancel(false)
+            controller = null
+        }
+    }
+
+    LaunchedEffect(controller, document.uri) {
+        val player = controller ?: return@LaunchedEffect
+        val currentUri = player.currentMediaItem?.localConfiguration?.uri
+        if (currentUri != document.uri) {
+            val metadata = MediaMetadata.Builder()
+                .setTitle(document.name ?: if (isVideo) "Video" else "Audio track")
+                .setArtist("AKI FILES")
+                .build()
+            player.setMediaItem(MediaItem.Builder().setUri(document.uri).setMediaMetadata(metadata).build())
+            player.prepare()
+            player.play()
+        } else if (player.playbackState == Player.STATE_IDLE) {
+            player.prepare()
+            player.play()
+        }
+    }
+
+    DisposableEffect(controller) {
+        val player = controller
+        if (player == null) return@DisposableEffect onDispose { }
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 playbackError = error.message ?: "This media format could not be played on this device."
@@ -62,32 +156,64 @@ fun MediaPlayerDialog(
                 isPlaying = playing
             }
             override fun onPlaybackStateChanged(state: Int) {
-                duration = exoPlayer.duration.coerceAtLeast(0L)
+                duration = player.duration.coerceAtLeast(0L)
+            }
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                duration = player.duration.coerceAtLeast(0L)
             }
         }
-        exoPlayer.addListener(listener)
-        exoPlayer.setMediaItem(MediaItem.fromUri(document.uri))
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
-        onDispose {
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
+        player.addListener(listener)
+        isPlaying = player.isPlaying
+        duration = player.duration.coerceAtLeast(0L)
+        onDispose { player.removeListener(listener) }
+    }
+
+    LaunchedEffect(controller) {
+        while (true) {
+            val player = controller
+            if (player != null && !seeking) {
+                position = player.currentPosition.coerceAtLeast(0L)
+                duration = player.duration.coerceAtLeast(0L)
+            }
+            delay(350)
         }
     }
 
-    LaunchedEffect(exoPlayer) {
-        while (true) {
-            if (!seeking) {
-                position = exoPlayer.currentPosition.coerceAtLeast(0L)
-                duration = exoPlayer.duration.coerceAtLeast(0L)
+    LaunchedEffect(controller, sleepTimerMinutes) {
+        if (sleepTimerMinutes > 0) {
+            delay(sleepTimerMinutes * 60_000L)
+            controller?.pause()
+            sleepTimerMinutes = 0
+        }
+    }
+
+    DisposableEffect(isVideo, hasAudioPermission) {
+        if (isVideo || !hasAudioPermission) return@DisposableEffect onDispose { }
+        var visualizer: Visualizer? = null
+        try {
+            visualizer = Visualizer(0).apply {
+                captureSize = Visualizer.getCaptureSizeRange()[1]
+                setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(effect: Visualizer, bytes: ByteArray, samplingRate: Int) {
+                        waveform = bytes.copyOf()
+                    }
+                    override fun onFftDataCapture(effect: Visualizer, fft: ByteArray, samplingRate: Int) = Unit
+                }, Visualizer.getMaxCaptureRate() / 2, true, false)
+                enabled = true
             }
-            delay(400)
+            visualizerError = null
+        } catch (error: Exception) {
+            visualizerError = error.message ?: "Live waveform capture is unavailable on this device."
+        }
+        onDispose {
+            runCatching { visualizer?.enabled = false }
+            runCatching { visualizer?.release() }
         }
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         document.name ?: if (isVideo) "Video player" else "Music player",
@@ -95,11 +221,26 @@ fun MediaPlayerDialog(
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1
                     )
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                    if (isVideo) {
+                        IconButton(onClick = onEnterPictureInPicture) {
+                            Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Play video over other apps")
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Filled.Close, contentDescription = "Close player; playback continues in background")
+                    }
                 }
-                if (isVideo) {
+
+                if (controller == null) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator()
+                            Text(connectionError ?: "Connecting to playback…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else if (isVideo) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        AndroidView(
+                        androidx.compose.ui.viewinterop.AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { viewContext ->
                                 PlayerView(viewContext).apply {
@@ -108,27 +249,52 @@ fun MediaPlayerDialog(
                                         ViewGroup.LayoutParams.MATCH_PARENT
                                     )
                                     useController = false
-                                    this.player = exoPlayer
+                                    player = controller
                                 }
                             },
-                            update = { it.player = exoPlayer }
+                            update = { it.player = controller }
                         )
                     }
                 } else {
-                    Box(
+                    Column(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("♫", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
-                            Text("Now playing", style = MaterialTheme.typography.titleMedium)
-                            Text(document.name ?: "Audio track", style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                        Icon(Icons.Filled.GraphicEq, contentDescription = "Audio waveform", tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(42.dp))
+                        Text("NOW PLAYING", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(document.name ?: "Audio track", style = MaterialTheme.typography.titleLarge, maxLines = 2)
+                        Canvas(modifier = Modifier.fillMaxWidth().height(132.dp).padding(vertical = 12.dp)) {
+                            val data = waveform
+                            val count = 64
+                            val gap = size.width / (count * 2f)
+                            val stroke = gap * 0.72f
+                            for (i in 0 until count) {
+                                val sampleIndex = if (data.isNotEmpty()) i * data.size / count else 0
+                                val sample = if (data.isNotEmpty()) (data[sampleIndex].toInt() and 0xff) else 128
+                                val amplitude = if (data.isNotEmpty()) kotlin.math.abs(sample - 128) / 128f else 0.06f
+                                val barHeight = (size.height * (0.08f + amplitude * 0.88f)).coerceAtLeast(4f)
+                                val x = gap + i * gap * 2f
+                                drawLine(
+                                    color = MaterialTheme.colorScheme.primary,
+                                    start = Offset(x, (size.height - barHeight) / 2f),
+                                    end = Offset(x, (size.height + barHeight) / 2f),
+                                    strokeWidth = stroke,
+                                    cap = StrokeCap.Round
+                                )
+                            }
                         }
+                        if (!hasAudioPermission) {
+                            OutlinedButton(onClick = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }) {
+                                Text("Enable live waveform")
+                            }
+                        }
+                        visualizerError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
 
-                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Slider(
                         value = (if (seeking) seekPosition else position).toFloat().coerceIn(0f, duration.coerceAtLeast(1L).toFloat()),
                         onValueChange = {
@@ -136,44 +302,80 @@ fun MediaPlayerDialog(
                             seekPosition = it.toLong()
                         },
                         onValueChangeFinished = {
-                            exoPlayer.seekTo(seekPosition.coerceIn(0L, duration.coerceAtLeast(0L)))
+                            controller?.seekTo(seekPosition.coerceIn(0L, duration.coerceAtLeast(0L)))
                             position = seekPosition
                             seeking = false
                         },
                         valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
-                        enabled = duration > 0L
+                        enabled = duration > 0L && controller != null
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(formatPlaybackTime(if (seeking) seekPosition else position), style = MaterialTheme.typography.labelSmall)
                         Text(formatPlaybackTime(duration), style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) }) {
-                        Text("−10s")
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { controller?.seekTo((controller?.currentPosition ?: 0L) - 10_000L) }) {
+                        Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds")
                     }
-                    TextButton(onClick = {
-                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                    }) {
-                        Text(if (isPlaying) "Pause" else "Play")
+                    IconButton(onClick = { if (controller?.isPlaying == true) controller?.pause() else controller?.play() }) {
+                        Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play", modifier = Modifier.size(36.dp))
                     }
-                    TextButton(onClick = {
-                        val end = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-                        exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(end))
+                    IconButton(onClick = {
+                        val player = controller ?: return@IconButton
+                        val end = player.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                        player.seekTo((player.currentPosition + 10_000L).coerceAtMost(end))
                     }) {
-                        Text("+10s")
+                        Icon(Icons.Filled.Forward10, contentDescription = "Forward 10 seconds")
                     }
                 }
-                playbackError?.let { message ->
-                    Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = {
+                        repeatEnabled = !repeatEnabled
+                        controller?.repeatMode = if (repeatEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                    }) {
+                        Icon(Icons.Filled.Repeat, contentDescription = if (repeatEnabled) "Repeat one enabled" else "Enable repeat one",
+                            tint = if (repeatEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = {
+                        shuffleEnabled = !shuffleEnabled
+                        controller?.shuffleModeEnabled = shuffleEnabled
+                    }) {
+                        Icon(Icons.Filled.Shuffle, contentDescription = if (shuffleEnabled) "Shuffle enabled" else "Enable shuffle",
+                            tint = if (shuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Box {
+                        IconButton(onClick = { speedMenu = true }) { Icon(Icons.Filled.Speed, contentDescription = "Playback speed") }
+                        DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
+                            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { value ->
+                                DropdownMenuItem(text = { Text("${value}×") }, onClick = {
+                                    speed = value
+                                    controller?.setPlaybackSpeed(value)
+                                    speedMenu = false
+                                })
+                            }
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { timerMenu = true }) { Icon(Icons.Filled.Timer, contentDescription = "Sleep timer") }
+                        DropdownMenu(expanded = timerMenu, onDismissRequest = { timerMenu = false }) {
+                            listOf(0, 15, 30, 45, 60).forEach { minutes ->
+                                DropdownMenuItem(text = { Text(if (minutes == 0) "Sleep timer off" else "$minutes minutes") }, onClick = {
+                                    sleepTimerMinutes = minutes
+                                    timerMenu = false
+                                })
+                            }
+                        }
+                    }
                 }
+
+                playbackError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Text(
-                    if (isVideo) "On-device video playback • Playback controls below"
-                    else "On-device audio playback • No upload or conversion",
+                    if (isVideo) "Video controls • Picture-in-picture • Background audio notification"
+                    else "Background playback stays active after closing this player. Use the media notification or lock-screen controls.",
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -184,10 +386,10 @@ fun MediaPlayerDialog(
 }
 
 private fun formatPlaybackTime(milliseconds: Long): String {
-    val totalSeconds = (milliseconds.coerceAtLeast(0L) / 1000L)
+    val totalSeconds = milliseconds.coerceAtLeast(0L) / 1000L
     val hours = totalSeconds / 3600L
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
-    return if (hours > 0L) "%d:%02d:%02d".format(hours, minutes, seconds)
+    return if (hours > 0L) "%d:%02d:%02d".format(minutes, hours, seconds)
     else "%d:%02d".format(minutes, seconds)
 }
