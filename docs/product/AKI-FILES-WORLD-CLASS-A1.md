@@ -273,6 +273,10 @@ Manages explicitly shared organizational libraries and policy-controlled collabo
 
 **FR-VLT-011** Vault release requires threat model, independent security review, physical-device authentication matrix and backup/migration/tamper testing.
 
+**FR-VLT-012** Export from the vault MUST be an explicit, authenticated user action with a user-selected destination and a clear warning that exported content leaves the vault's protection boundary. Export MUST verify the destination bytes where readable and MUST report partial/cancelled outcomes without claiming success.
+
+**FR-VLT-013** Vault deletion MUST require authenticated confirmation identifying the selected item(s) and scope. The app MUST remove the vault entry and encrypted payload according to its documented storage semantics, report any residual/failed cleanup, and MUST NOT claim forensic secure erasure. Bulk deletion MUST show the item count and require an explicit confirmation.
+
 ### 3.8 Archives, conversion and document tools — P3
 
 **FR-ARC-001** ZIP create/extract is the initial archive baseline. Additional formats (7z, TAR, RAR and others) require license, compatibility and security review before being enabled.
@@ -578,6 +582,8 @@ Do not create empty modules for appearance. Split by cohesive domain, independen
 - Key invalidation never triggers silent key regeneration when ciphertext exists.
 - Process death/background/lock clears presentation session and cryptographic authorization is enforced independently.
 - Migration interruption is restart-safe and retains the only usable key/ciphertext.
+- Authenticated export writes the exact original bytes to the user-selected destination; cancellation, destination failure and partial cleanup are reported accurately.
+- Authenticated single-item and bulk deletion remove the expected vault records/payloads; interrupted cleanup is surfaced and never described as forensic secure erasure.
 - Vault names/content do not appear in general search, thumbnails, logs, backups, media sessions or IROKA payloads.
 - Physical tests: API 28, API 29 and at least one API 30+ device, with actual secure credential and biometric paths appropriate to the configured key policy.
 - Independent security review has no unresolved critical/high findings before release.
@@ -635,11 +641,11 @@ Release readiness requires all P0 and release-applicable P1–P6 gates, current 
 
 ## 10. Current repository baseline and known reconciliation items
 
-This specification was prepared after inspecting the current repository branch inventory and the six open draft PRs as of 2026-12-23.
+This specification's implementation baseline was prepared from the repository audit on 2026-12-23. The six existing implementation PRs are inventoried below; the separate documentation-only A1 review PR is not an implementation PR.
 
 ### 10.1 Branch inventory observed
 
-The branch search returned seven branches:
+The exhaustive branch search returned eight branches:
 - main
 - a3.1/storage-reliability-security-foundation
 - a3.2/secure-vault-foundation
@@ -647,8 +653,9 @@ The branch search returned seven branches:
 - a3.4/dynamic-ai-file-experience
 - a3.4.3/storage-vault-stability-remediation
 - consolidated/aki-files
+- docs/a1-world-class-product-spec (A1 documentation/review branch)
 
-The five feature branches and consolidated branch were compared with main. Each comparison reported main as the merge base and zero commits behind main. This is a graph comparison, not proof that the branches are safe to merge or mutually compatible.
+The five feature branches and consolidated branch were compared with main. Each comparison reported main as the merge base and zero commits behind main. The A1 documentation branch is separate from that implementation comparison. This is a graph comparison, not proof that the branches are safe to merge or mutually compatible.
 
 ### 10.2 PR and CI inventory observed
 
@@ -661,7 +668,7 @@ The five feature branches and consolidated branch were compared with main. Each 
 | #5 | a3.4.3/storage-vault-stability-remediation | bca7e741a529310b185d53b386a23becc55047e6 | PR #4 branch | Open draft | Run 49493250310 success |
 | #6 | consolidated/aki-files | b5cb1ea14d9283d5f9648a8df34c7f6cff99d8ef | main | Open draft | Run 50630325543 success |
 
-All six PRs were observed as open and draft at inspection time. None of these six PRs was reported merged. The successful runs demonstrate build/test/lint workflow success for their exact recorded heads; they do not prove physical-device acceptance or release readiness.
+All six PRs were observed as open and draft at inspection time. None of these six PRs was reported merged. The successful runs demonstrate build/test/lint workflow success for their exact recorded heads; they do not prove physical-device acceptance or release readiness. The separate A1 documentation review is tracked in PR #7 and is not included in this six-PR implementation stack.
 
 ### 10.3 Existing decisions and source reconciliation
 
