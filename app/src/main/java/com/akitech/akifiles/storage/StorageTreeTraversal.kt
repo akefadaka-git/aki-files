@@ -21,6 +21,7 @@ internal data class StorageTraversalResult(
     val files: List<StorageTraversalFile>,
     val scannedFolders: Int,
     val inaccessibleFolders: Int,
+    val inaccessibleItems: Int,
     val inspectedEntries: Int,
     val depthLimitReached: Boolean,
     val entryLimitReached: Boolean
@@ -30,6 +31,7 @@ internal data class StorageTraversalResult(
             if (depthLimitReached) add("The maximum folder depth was reached.")
             if (entryLimitReached) add("The maximum number of entries was reached.")
             if (inaccessibleFolders > 0) add("$inaccessibleFolders folder(s) could not be read.")
+            if (inaccessibleItems > 0) add("$inaccessibleItems storage item(s) could not be inspected.")
         }
 
     val isPartial: Boolean get() = partialReasons.isNotEmpty()
@@ -61,6 +63,7 @@ internal object StorageTreeTraversal {
         val files = mutableListOf<StorageTraversalFile>()
         var scannedFolders = 0
         var inaccessibleFolders = 0
+        var inaccessibleItems = 0
         var inspectedEntries = 0
         var depthLimitReached = false
         var entryLimitReached = false
@@ -73,7 +76,11 @@ internal object StorageTreeTraversal {
             }
 
             val pending = queue.removeFirst()
-            val visitKey = pending.root.locationId + "|" + pending.directory.uri
+            val directoryUri = runCatching { pending.directory.uri.toString() }.getOrElse {
+                inaccessibleFolders++
+                continue
+            }
+            val visitKey = pending.root.locationId + "|" + directoryUri
             if (!visited.add(visitKey)) continue
             scannedFolders++
 
@@ -94,15 +101,24 @@ internal object StorageTreeTraversal {
                 }
                 inspectedEntries++
 
+                val isDirectory = runCatching { child.isDirectory }.getOrElse {
+                    inaccessibleItems++
+                    continue
+                }
+                val isFile = if (isDirectory) false else runCatching { child.isFile }.getOrElse {
+                    inaccessibleItems++
+                    continue
+                }
                 when {
-                    child.isDirectory -> {
+                    isDirectory -> {
                         if (pending.depth >= maxDepth) {
                             depthLimitReached = true
                         } else {
                             queue.addLast(PendingDirectory(pending.root, child, pending.depth + 1))
                         }
                     }
-                    child.isFile -> files.add(StorageTraversalFile(pending.root, child))
+                    isFile -> files.add(StorageTraversalFile(pending.root, child))
+                    else -> inaccessibleItems++
                 }
             }
             if (entryLimitReached) break
@@ -117,6 +133,7 @@ internal object StorageTreeTraversal {
             files = files,
             scannedFolders = scannedFolders,
             inaccessibleFolders = inaccessibleFolders,
+            inaccessibleItems = inaccessibleItems,
             inspectedEntries = inspectedEntries,
             depthLimitReached = depthLimitReached,
             entryLimitReached = entryLimitReached
