@@ -179,7 +179,7 @@ object StorageStatisticsScanner {
 
     suspend fun scan(root: DocumentFile): StorageStatistics {
         val traversal = StorageTreeTraversal.scan(
-            roots = listOf(StorageTraversalRoot("statistics-root", root.name ?: "Selected storage", root)),
+            roots = listOf(StorageTraversalRoot("statistics-root", runCatching { root.name }.getOrNull() ?: "Selected storage", root)),
             maxEntries = MAX_ENTRIES,
             maxDepth = Int.MAX_VALUE
         )
