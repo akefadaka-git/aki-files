@@ -2,12 +2,9 @@ package com.akitech.akifiles.ui
 
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.waitUntil
 import androidx.documentfile.provider.DocumentFile
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.akitech.akifiles.MainActivity
@@ -65,7 +62,11 @@ class ImageViewerRegressionTest {
             composeRule.onAllNodes(hasContentDescription("image-regression.png"))
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNode(hasContentDescription("image-regression.png")).assertExists()
-        composeRule.onNodeWithText("1 / 1").assertExists()
+        assertTrue(
+            composeRule.onAllNodes(hasContentDescription("image-regression.png"))
+                .fetchSemanticsNodes().isNotEmpty()
+        )
+        // fetchSemanticsNode throws if the gallery counter is not rendered.
+        composeRule.onNodeWithText("1 / 1").fetchSemanticsNode()
     }
 }
