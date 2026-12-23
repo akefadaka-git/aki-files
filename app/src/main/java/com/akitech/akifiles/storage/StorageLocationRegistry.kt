@@ -64,7 +64,7 @@ object StorageLocationRegistry {
             // Individual StorageVolume/provider metadata can fail when removable media
             // disappears during discovery. Isolate each volume so one bad provider cannot
             // crash app composition or hide every other storage location.
-            runCatching {
+            val inspection = runCatching {
                 val state = runCatching { volume.state }.getOrDefault(Environment.MEDIA_UNKNOWN)
                 val mounted = state == Environment.MEDIA_MOUNTED
                 val uuid = runCatching { volume.uuid }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -113,13 +113,28 @@ object StorageLocationRegistry {
                     )
                 }
             }
+            if (inspection.isFailure) {
+                val id = "volume-unavailable:$index"
+                results.putIfAbsent(id, StorageLocation(
+                    id = id,
+                    name = "External storage ${index + 1}",
+                    kind = StorageLocationKind.USB_OR_EXTERNAL,
+                    rootUri = null,
+                    root = null,
+                    mounted = true,
+                    totalBytes = null,
+                    freeBytes = null,
+                    needsUserGrant = true,
+                    description = "Android could not inspect this volume. Reconnect it or select its root with the Android storage picker."
+                ))
+            }
         }
 
         val persistedPermissions = runCatching {
             context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }
         }.getOrDefault(emptyList())
         persistedPermissions.forEachIndexed { index, permission ->
-            runCatching {
+            val providerInspection = runCatching {
                 val uri = permission.uri
                 val document = DocumentFile.fromTreeUri(context, uri) ?: return@runCatching
                 val name = runCatching { document.name }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -140,6 +155,24 @@ object StorageLocationRegistry {
                         needsUserGrant = !canRead,
                         description = "User-authorized folder or document provider"
                     )
+                }
+            }
+            if (providerInspection.isFailure) {
+                val uri = runCatching { permission.uri }.getOrNull()
+                if (uri != null) {
+                    val id = "provider-unavailable:$uri"
+                    results.putIfAbsent(id, StorageLocation(
+                        id = id,
+                        name = "Granted location ${index + 1}",
+                        kind = StorageLocationKind.DOCUMENT_PROVIDER,
+                        rootUri = uri,
+                        root = null,
+                        mounted = true,
+                        totalBytes = null,
+                        freeBytes = null,
+                        needsUserGrant = true,
+                        description = "The saved document provider could not be read. Reconnect this location with the Android storage picker."
+                    ))
                 }
             }
         }
