@@ -2,6 +2,7 @@ package com.akitech.akifiles.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,6 +66,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -489,7 +493,7 @@ private fun DashboardCategoryExplorer(
             }.forEach { file ->
                 Card(Modifier.fillMaxWidth().clickable { onOpen(file) }) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FileTypeIcon(file.document.name.orEmpty(), Modifier.size(38.dp))
+                        FileMediaThumbnail(file.document.uri, file.document.name.orEmpty(), Modifier.size(64.dp))
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.SemiBold)
@@ -566,6 +570,26 @@ private fun FileTypeIcon(name: String, modifier: Modifier = Modifier) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = "$ext file", tint = tint, modifier = Modifier.padding(7.dp).fillMaxSize())
         }
+    }
+}
+
+
+@Composable
+private fun FileMediaThumbnail(uri: android.net.Uri, name: String, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    val media = ext in setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "mp4", "mkv", "mov", "avi", "webm", "3gp")
+    val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, uri, media) {
+        value = if (media && android.os.Build.VERSION.SDK_INT >= 29) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { context.contentResolver.loadThumbnail(uri, android.util.Size(240, 240), null) }.getOrNull()
+            }
+        } else null
+    }
+    if (bitmap != null) {
+        Image(bitmap!!.asImageBitmap(), contentDescription = name, modifier = modifier.clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+    } else {
+        FileTypeIcon(name, modifier)
     }
 }
 
