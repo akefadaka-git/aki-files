@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,7 +54,7 @@ import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageStatistics
 import com.akitech.akifiles.storage.StorageCategory
-import com.akitech.akifiles.storage.DiscoveredFile
+import com.akitech.akifiles.storage.StorageStatisticsFile
 import java.util.Locale
 import kotlinx.coroutines.launch
 
@@ -181,7 +178,7 @@ internal fun AppDashboardPage(
     loading: Boolean,
     onRefresh: () -> Unit,
     onOpenCategory: (StorageCategory) -> Unit,
-    onOpenRecentFile: (DiscoveredFile) -> Unit
+    onOpenRecentFile: (StorageStatisticsFile) -> Unit
 ) {
     val used = locations.sumOf { it.usedBytes ?: 0L }
     val total = locations.sumOf { it.totalBytes ?: 0L }
@@ -192,7 +189,7 @@ internal fun AppDashboardPage(
         it.document.parentFile?.name.orEmpty().equals("Download", true) ||
             it.document.parentFile?.name.orEmpty().equals("Downloads", true)
     }
-    val recent = statistics?.files.orEmpty().sortedByDescending { it.document.lastModified() }.take(5)
+    val recent = statistics?.files.orEmpty().sortedByDescending { it.modifiedAt }.take(5)
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
