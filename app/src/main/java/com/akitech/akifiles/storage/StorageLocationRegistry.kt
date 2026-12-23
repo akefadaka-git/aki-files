@@ -157,7 +157,7 @@ object StorageLocationRegistry {
                         availabilityKnown = exists,
                         totalBytes = null,
                         freeBytes = null,
-                        needsUserGrant = !canRead,
+                        needsUserGrant = !exists || !canRead,
                         description = "User-authorized folder or document provider"
                     )
                 }
