@@ -178,6 +178,7 @@ internal fun AppDashboardPage(
     loading: Boolean,
     onRefresh: () -> Unit,
     onOpenCategory: (StorageCategory) -> Unit,
+    onOpenStorageAnalysis: () -> Unit,
     onOpenRecentFile: (StorageStatisticsFile) -> Unit
 ) {
     val used = locations.sumOf { it.usedBytes ?: 0L }
@@ -294,7 +295,9 @@ internal fun AppDashboardPage(
         quickTiles.chunked(2).forEach { rowItems ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 rowItems.forEach { tile ->
-                    Card(Modifier.weight(1f).clickable { onNavigate(tile.third) }) {
+                    Card(Modifier.weight(1f).clickable {
+                        if (tile.first == "Storage analysis") onOpenStorageAnalysis() else onNavigate(tile.third)
+                    }) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(tile.second, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                             Text(tile.first, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -338,13 +341,13 @@ internal fun AppDashboardPage(
 }
 
 private fun categoryGlyph(label: String): String = when (label.lowercase(Locale.ROOT)) {
-    "images", "image", "pictures" -> "▧"
-    "audio", "music" -> "♫"
-    "videos", "video" -> "▣"
-    "documents", "pdf", "word", "spreadsheet", "presentation", "text" -> "▤"
-    "archives", "compressed" -> "▱"
-    "applications", "apk", "apps" -> "▦"
-    else -> "▧"
+    "images", "image", "pictures" -> "🖼️"
+    "audio", "music" -> "🎵"
+    "videos", "video" -> "🎬"
+    "documents", "pdf", "word", "spreadsheet", "presentation", "text", "excel / spreadsheets" -> "📄"
+    "archives", "compressed" -> "🗜️"
+    "applications", "apk", "apps" -> "📦"
+    else -> "📁"
 }
 
 
