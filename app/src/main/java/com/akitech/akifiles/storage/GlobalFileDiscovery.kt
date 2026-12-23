@@ -16,7 +16,8 @@ data class GlobalDiscoveryResult(
     val inaccessibleFolders: Int,
     val scannedFolders: Int,
     val truncated: Boolean,
-    val partialReasons: List<String> = emptyList()
+    val partialReasons: List<String> = emptyList(),
+    val inaccessibleItems: Int = 0
 )
 
 object GlobalFileDiscovery {
@@ -41,23 +42,31 @@ object GlobalFileDiscovery {
             }
             if (noLocationsAvailable) add("No storage locations were available for scanning.")
         }
+        var metadataFailures = 0
         val files = traversal.files.map { entry ->
             val document = entry.document
+            val size = runCatching { document.length().coerceAtLeast(0L) }
+            val modified = runCatching { document.lastModified() }
+            val name = runCatching { document.name.orEmpty() }
+            val mime = runCatching { document.type.orEmpty() }
+            if (size.isFailure || modified.isFailure || name.isFailure || mime.isFailure) metadataFailures++
             DiscoveredFile(
                 locationId = entry.root.locationId,
                 locationName = entry.root.locationName,
                 document = document,
-                sizeBytes = runCatching { document.length().coerceAtLeast(0L) }.getOrDefault(0L),
-                modifiedAt = runCatching { document.lastModified() }.getOrDefault(0L),
-                category = StorageStatisticsScanner.classifyFile(document.name.orEmpty(), document.type.orEmpty())
+                sizeBytes = size.getOrDefault(0L),
+                modifiedAt = modified.getOrDefault(0L),
+                category = StorageStatisticsScanner.classifyFile(name.getOrDefault(""), mime.getOrDefault(""))
             )
         }
+        if (metadataFailures > 0) reasons.add("$metadataFailures file metadata record(s) could not be read.")
         return GlobalDiscoveryResult(
             files = files.sortedByDescending { it.modifiedAt },
             inaccessibleFolders = traversal.inaccessibleFolders,
             scannedFolders = traversal.scannedFolders,
             truncated = reasons.isNotEmpty(),
-            partialReasons = reasons
+            partialReasons = reasons,
+            inaccessibleItems = traversal.inaccessibleItems + metadataFailures
         )
     }
 }
