@@ -69,6 +69,7 @@ object StorageLocationRegistry {
             // crash app composition or hide every other storage location.
             val inspection = runCatching {
                 val state = runCatching { volume.state }.getOrDefault(Environment.MEDIA_UNKNOWN)
+                val stateKnown = state != Environment.MEDIA_UNKNOWN
                 val mounted = state == Environment.MEDIA_MOUNTED
                 val uuid = runCatching { volume.uuid }.getOrNull()?.takeIf { it.isNotBlank() }
                 val label = runCatching { volume.getDescription(context) }.getOrNull()
@@ -94,7 +95,8 @@ object StorageLocationRegistry {
                         totalBytes = null,
                         freeBytes = null,
                         needsUserGrant = true,
-                        description = "Android does not expose this volume's filesystem path on this API level. Connect it with the Android storage picker."
+                        description = "Android does not expose this volume's filesystem path on this API level. Connect it with the Android storage picker.",
+                        availabilityKnown = stateKnown
                     ))
                 } else {
                     val stats = if (mounted) runCatching { StatFs(directory.absolutePath) }.getOrNull() else null
@@ -110,9 +112,10 @@ object StorageLocationRegistry {
                         mounted = mounted,
                         totalBytes = stats?.totalBytes,
                         freeBytes = stats?.availableBytes,
-                        needsUserGrant = mounted && ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                            !runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)) || !canRead),
-                        description = if (removable) "Removable storage" else "External shared storage"
+                        needsUserGrant = !stateKnown || (mounted && ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                            !runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)) || !canRead)),
+                        description = if (removable) "Removable storage" else "External shared storage",
+                        availabilityKnown = stateKnown
                     )
                 }
             }
