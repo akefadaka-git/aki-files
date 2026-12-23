@@ -87,7 +87,7 @@ internal object StorageTreeTraversal {
             scannedFolders++
 
             val children = try {
-                pending.directory.listFiles().toList()
+                pending.directory.listFiles()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
