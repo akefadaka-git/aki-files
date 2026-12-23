@@ -1063,7 +1063,7 @@ fun AkiFilesApp() {
                 migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (migrationBusy) CircularProgressIndicator()
             }
-            AppDestination.ANALYSIS -> StorageAnalysisPage(entries.toList(), { refreshKey++ }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
+            AppDestination.ANALYSIS -> StorageAnalysisPage(entries.toList(), { refreshKey++ }, { activeDestinationName = AppDestination.STORAGE.name }, { openDocument(context, it) }, padding)
             AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
             AppDestination.SETTINGS -> SettingsPage(viewMode, itemScale, sortMode, groupMode, filterMode, allFilesAccessGranted,
                 { viewMode = it }, { itemScale = it }, { sortMode = it }, { groupMode = it }, { filterMode = it },
@@ -1708,23 +1708,78 @@ private fun formatSize(bytes: Long): String = when {
 }
 
 @Composable
-private fun StorageAnalysisPage(entries: List<DocumentFile>, onRefresh: () -> Unit, onOpenStorage: () -> Unit, contentPadding: PaddingValues) {
+private fun StorageAnalysisPage(
+    entries: List<DocumentFile>,
+    onRefresh: () -> Unit,
+    onOpenStorage: () -> Unit,
+    onOpenFile: (DocumentFile) -> Unit,
+    contentPadding: PaddingValues
+) {
     val context = LocalContext.current
-    val files = entries.filterNot { it.isDirectory }; val folders = entries.filter { it.isDirectory }
-    val bytes = files.sumOf { runCatching { it.length() }.getOrDefault(0L) }
-    val types = files.groupingBy { it.type?.substringBefore('/') ?: it.name?.substringAfterLast('.', "other") ?: "other" }.eachCount().entries.sortedByDescending { it.value }.take(8)
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Current folder overview", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Figures describe the folder currently open in Storage, not a whole-device scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val files = entries.filterNot { it.isDirectory }
+    val folders = entries.filter { it.isDirectory }
+    val bytes = files.sumOf { runCatching { it.length().coerceAtLeast(0L) }.getOrDefault(0L) }
+    val typeStats = files.groupBy {
+        it.type?.substringBefore('/')?.takeIf { type -> type.isNotBlank() }
+            ?: it.name?.substringAfterLast('.', "other") ?: "other"
+    }.map { (type, items) ->
+        type to (items.size to items.sumOf { runCatching { it.length().coerceAtLeast(0L) }.getOrDefault(0L) })
+    }.sortedByDescending { it.second.second }.take(12)
+    val largestFiles = files.sortedByDescending { runCatching { it.length() }.getOrDefault(0L) }.take(10)
+    val largestTypeBytes = typeStats.maxOfOrNull { it.second.second } ?: 0L
+    Column(
+        Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Current folder analysis", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Figures describe the folder currently open in Storage, not a whole-device scan. Open Storage Home and choose Analyze for a complete accessible-location report.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AnalysisMetric("Files", files.size.toString(), Modifier.weight(1f)); AnalysisMetric("Folders", folders.size.toString(), Modifier.weight(1f))
+            AnalysisMetric("Files", files.size.toString(), Modifier.weight(1f))
+            AnalysisMetric("Folders", folders.size.toString(), Modifier.weight(1f))
             AnalysisMetric("Known size", android.text.format.Formatter.formatFileSize(context, bytes), Modifier.weight(1f))
         }
-        Text("File types", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        if (types.isEmpty()) Text("No files in the current folder.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        types.forEach { (type, count) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(type.uppercase()); Text(count.toString()) }; LinearProgressIndicator(progress = { count.toFloat() / files.size.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth()) }
-        Button(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("Refresh current folder") }
-        OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Open Storage") }
+        Text("FILE TYPE CAPACITY · LARGEST FIRST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        if (typeStats.isEmpty()) {
+            Text("No files in the current folder.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            typeStats.forEach { (type, stats) ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(type.uppercase(Locale.ROOT), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Text(stats.first.toString() + " files")
+                        }
+                        LinearProgressIndicator(
+                            progress = { if (largestTypeBytes > 0L) (stats.second.toDouble() / largestTypeBytes).toFloat().coerceIn(0f, 1f) else 0f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(android.text.format.Formatter.formatFileSize(context, stats.second) + " total",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        Text("LARGEST FILES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        if (largestFiles.isEmpty()) Text("No files to rank.")
+        largestFiles.forEach { file ->
+            Row(Modifier.fillMaxWidth().clickable { onOpenFile(file) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(file.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                    Text(file.type ?: fileType(file), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (file.lastModified() > 0L) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified())) else "Date unknown",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(android.text.format.Formatter.formatFileSize(context, runCatching { file.length() }.getOrDefault(0L)),
+                    style = MaterialTheme.typography.labelMedium)
+            }
+            Divider()
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onRefresh, modifier = Modifier.weight(1f)) { Text("Refresh analysis") }
+            OutlinedButton(onClick = onOpenStorage, modifier = Modifier.weight(1f)) { Text("Open Storage") }
+        }
     }
 }
 @Composable private fun AnalysisMetric(label: String, value: String, modifier: Modifier = Modifier) { Card(modifier) { Column(Modifier.padding(10.dp)) { Text(label, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1) } } }
