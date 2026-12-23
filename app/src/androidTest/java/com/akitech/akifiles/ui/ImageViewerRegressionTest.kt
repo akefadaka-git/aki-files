@@ -3,11 +3,11 @@ package com.akitech.akifiles.ui
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.documentfile.provider.DocumentFile
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.akitech.akifiles.MainActivity
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -18,18 +18,20 @@ import org.junit.runner.RunWith
 
 /**
  * Regression coverage for the existing built-in still-image viewer.
- * This exercises a real Android bitmap decode and Compose image render.
+ * Uses an isolated Compose test host so the application's MainActivity
+ * content setup cannot conflict with the test's content.
  */
 @RunWith(AndroidJUnit4::class)
 class ImageViewerRegressionTest {
     @get:Rule
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = createComposeRule()
 
     private lateinit var imageFile: File
 
     @Before
     fun createTestImage() {
-        imageFile = File(composeRule.activity.cacheDir, "image-regression.png")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        imageFile = File(context.cacheDir, "image-regression.png")
         val bitmap = Bitmap.createBitmap(32, 24, Bitmap.Config.ARGB_8888)
         try {
             imageFile.outputStream().use { output ->
@@ -66,7 +68,6 @@ class ImageViewerRegressionTest {
             composeRule.onAllNodes(hasContentDescription("image-regression.png"))
                 .fetchSemanticsNodes().isNotEmpty()
         )
-        // fetchSemanticsNode throws if the gallery counter is not rendered.
         composeRule.onNodeWithText("1 / 1").fetchSemanticsNode()
     }
 }
