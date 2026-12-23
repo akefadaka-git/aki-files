@@ -21,6 +21,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.Android
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.VideoFile
+import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.HelpOutline
@@ -54,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -458,7 +469,7 @@ private fun DashboardCategoryExplorer(
                         Card(Modifier.weight(1f).clickable { onSelectExtension(extension) },
                             shape = RoundedCornerShape(16.dp)) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(fileTypeGlyph(sample), style = MaterialTheme.typography.headlineMedium)
+                                FileTypeIcon(sample, Modifier.size(38.dp))
                                 Text(dashboardTypeTitle(extension),
                                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("${entry.second.size} files · ${dashboardFormatSize(entry.second.sumOf { it.sizeBytes })}",
@@ -478,7 +489,7 @@ private fun DashboardCategoryExplorer(
             }.forEach { file ->
                 Card(Modifier.fillMaxWidth().clickable { onOpen(file) }) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(fileTypeGlyph(file.document.name.orEmpty()), style = MaterialTheme.typography.headlineMedium)
+                        FileTypeIcon(file.document.name.orEmpty(), Modifier.size(38.dp))
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.SemiBold)
@@ -522,6 +533,40 @@ private fun dashboardTypeTitle(key: String): String = when (key) {
     "other-documents" -> "Other documents"
     "unknown" -> "Unknown type"
     else -> key.uppercase(Locale.ROOT)
+}
+
+
+@Composable
+private fun FileTypeIcon(name: String, modifier: Modifier = Modifier) {
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    val icon = when (ext) {
+        "apk" -> Icons.Outlined.Android
+        "pdf" -> Icons.Outlined.PictureAsPdf
+        "doc", "docx", "odt", "rtf" -> Icons.Outlined.Description
+        "xls", "xlsx", "ods", "csv" -> Icons.Outlined.TableChart
+        "ppt", "pptx", "odp" -> Icons.Outlined.Slideshow
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg" -> Icons.Outlined.Image
+        "zip", "rar", "7z", "tar", "gz", "bz2" -> Icons.Outlined.Archive
+        "mp3", "m4a", "aac", "wav", "ogg", "flac" -> Icons.Outlined.AudioFile
+        "mp4", "mkv", "mov", "avi", "webm", "3gp" -> Icons.Outlined.VideoFile
+        "txt", "md", "log", "json", "xml" -> Icons.Outlined.Description
+        else -> Icons.Outlined.InsertDriveFile
+    }
+    val tint = when (ext) {
+        "pdf" -> Color(0xFFD64B4B)
+        "doc", "docx", "odt", "rtf" -> Color(0xFF3975C6)
+        "xls", "xlsx", "ods", "csv" -> Color(0xFF27845B)
+        "ppt", "pptx", "odp" -> Color(0xFFD87935)
+        "apk" -> Color(0xFF3B9A66)
+        "zip", "rar", "7z", "tar", "gz", "bz2" -> Color(0xFFB88935)
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg" -> Color(0xFF8B66C9)
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Surface(modifier, shape = RoundedCornerShape(12.dp), color = tint.copy(alpha = 0.12f)) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = "$ext file", tint = tint, modifier = Modifier.padding(7.dp).fillMaxSize())
+        }
+    }
 }
 
 private fun fileTypeGlyph(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
