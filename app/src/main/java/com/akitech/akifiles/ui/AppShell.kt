@@ -43,6 +43,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -172,6 +176,7 @@ internal fun AppWelcomeScreen(onContinue: () -> Unit) {
 }
 
 @Composable
+
 internal fun AppDashboardPage(
     onNavigate: (AppDestination) -> Unit,
     locations: List<StorageLocation>,
@@ -191,7 +196,31 @@ internal fun AppDashboardPage(
         it.document.parentFile?.name.orEmpty().equals("Download", true) ||
             it.document.parentFile?.name.orEmpty().equals("Downloads", true)
     }
-    val recent = statistics?.files.orEmpty().sortedByDescending { it.modifiedAt }.take(5)
+    val recent = statistics?.files.orEmpty().sortedByDescending { it.modifiedAt }.take(6)
+    val groups = listOf(
+        DashboardCategoryGroup("documents", "Documents", "📚", listOf(StorageCategory.PDF, StorageCategory.WORD, StorageCategory.SPREADSHEET, StorageCategory.PRESENTATION, StorageCategory.TEXT, StorageCategory.OTHER_DOCUMENTS)),
+        DashboardCategoryGroup("images", "Images", "🖼️", listOf(StorageCategory.IMAGE)),
+        DashboardCategoryGroup("audio", "Audio", "🎵", listOf(StorageCategory.AUDIO)),
+        DashboardCategoryGroup("video", "Videos", "🎬", listOf(StorageCategory.VIDEO)),
+        DashboardCategoryGroup("archives", "Archives", "🗜️", listOf(StorageCategory.ARCHIVE)),
+        DashboardCategoryGroup("apps", "Apps / APKs", "📦", listOf(StorageCategory.APK)),
+        DashboardCategoryGroup("other", "Other files", "📁", listOf(StorageCategory.OTHER))
+    )
+    var selectedGroup by remember { mutableStateOf<DashboardCategoryGroup?>(null) }
+    var selectedExtension by remember { mutableStateOf<String?>(null) }
+    if (selectedGroup != null) {
+        DashboardCategoryExplorer(
+            group = selectedGroup!!,
+            files = statistics?.files.orEmpty().filter { it.category in selectedGroup!!.categories },
+            selectedExtension = selectedExtension,
+            onSelectExtension = { selectedExtension = it },
+            onBack = {
+                if (selectedExtension != null) selectedExtension = null else selectedGroup = null
+            },
+            onOpen = onOpenRecentFile
+        )
+        return
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -203,14 +232,12 @@ internal fun AppDashboardPage(
                 Text("Storage overview and quick access", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            androidx.compose.material3.IconButton(onClick = onRefresh) {
-                Text("↻", style = MaterialTheme.typography.titleLarge)
-            }
+            androidx.compose.material3.IconButton(onClick = onRefresh) { Text("↻", style = MaterialTheme.typography.titleLarge) }
         }
         Card(shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("▰", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("💾", style = MaterialTheme.typography.headlineMedium)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text("Storage locations", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(if (total > 0L) "${dashboardFormatSize(used)} used of ${dashboardFormatSize(total)}" else "Capacity details unavailable",
@@ -220,9 +247,7 @@ internal fun AppDashboardPage(
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
                 if (total > 0L) {
-                    androidx.compose.material3.LinearProgressIndicator(
-                        progress = { usedPercent / 100f }, modifier = Modifier.fillMaxWidth()
-                    )
+                    androidx.compose.material3.LinearProgressIndicator(progress = { usedPercent / 100f }, modifier = Modifier.fillMaxWidth())
                     Row {
                         Text("Used ${dashboardFormatSize(used)}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
                         Text("Free ${dashboardFormatSize(free)}", style = MaterialTheme.typography.labelSmall)
@@ -232,8 +257,7 @@ internal fun AppDashboardPage(
                     Row(Modifier.fillMaxWidth().clickable { onNavigate(AppDestination.STORAGE) }.padding(vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("▣", color = MaterialTheme.colorScheme.primary)
-                        Text(location.name, modifier = Modifier.weight(1f).padding(start = 9.dp),
-                            style = MaterialTheme.typography.bodyMedium)
+                        Text(location.name, modifier = Modifier.weight(1f).padding(start = 9.dp), style = MaterialTheme.typography.bodyMedium)
                         Text(location.usedBytes?.let { dashboardFormatSize(it) } ?: "Not scanned",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -242,14 +266,59 @@ internal fun AppDashboardPage(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("FILE CATEGORIES", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+            Text("STORAGE INSIGHTS", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             Text(if (statistics == null) "Awaiting scan" else "${statistics.scannedFiles} files · ${statistics.scannedFolders} folders",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (loading) {
-            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-        } else if (statistics == null) {
+        if (loading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (statistics != null && categories.isNotEmpty()) {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val chartColors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary,
+                        MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.error,
+                        MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.secondaryContainer)
+                    Canvas(Modifier.size(142.dp)) {
+                        var angle = -90f
+                        val sum = categories.sumOf { it.bytes }.coerceAtLeast(1L).toFloat()
+                        categories.forEachIndexed { index, item ->
+                            val sweep = (item.bytes.toFloat() / sum * 360f).coerceAtLeast(0f)
+                            drawArc(chartColors[index % chartColors.size], angle, sweep, true)
+                            angle += sweep
+                        }
+                        drawCircle(MaterialTheme.colorScheme.surface, radius = size.minDimension * 0.25f)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Storage by file type", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        categories.take(5).forEachIndexed { index, item ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(Modifier.size(9.dp), shape = CircleShape, color = chartColors[index % chartColors.size]) {}
+                                Text(item.category.label, modifier = Modifier.weight(1f).padding(start = 6.dp),
+                                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(dashboardFormatSize(item.bytes), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Largest categories", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    categories.take(6).forEach { item ->
+                        val share = if (statistics.scannedBytes > 0L) item.bytes.toFloat() / statistics.scannedBytes else 0f
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(categoryGlyph(item.category.label) + "  " + item.category.label,
+                                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                Text("${item.fileCount} · ${dashboardFormatSize(item.bytes)}", style = MaterialTheme.typography.labelSmall)
+                            }
+                            androidx.compose.material3.LinearProgressIndicator(progress = { share.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        } else if (statistics == null && !loading) {
             Card {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Storage analysis is not available yet", fontWeight = FontWeight.SemiBold)
@@ -258,30 +327,33 @@ internal fun AppDashboardPage(
                     androidx.compose.material3.TextButton(onClick = onRefresh) { Text("Scan storage") }
                 }
             }
-        } else {
-            categories.chunked(2).forEach { rowItems ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    rowItems.forEach { item ->
-                        val folderCount = statistics.files.filter { it.category == item.category }
-                            .mapNotNull { it.document.parentFile?.uri }.distinct().size
-                        val share = if (statistics.scannedBytes > 0L)
-                            item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
-                        Card(Modifier.weight(1f).clickable { onOpenCategory(item.category) },
-                            shape = RoundedCornerShape(16.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(categoryGlyph(item.category.label), style = MaterialTheme.typography.headlineMedium)
-                                Text(item.category.label, style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(dashboardFormatSize(item.bytes), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                Text("${item.fileCount} files · $folderCount folders",
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(String.format(Locale.ROOT, "%.1f%% of scan", share),
-                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("BROWSE CATEGORIES", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text("Tap a category to explore", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        groups.chunked(2).forEach { rowItems ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                rowItems.forEach { group ->
+                    val groupStats = categories.filter { it.category in group.categories }
+                    val count = groupStats.sumOf { it.fileCount }
+                    val bytes = groupStats.sumOf { it.bytes }
+                    val folderCount = statistics?.files.orEmpty().filter { it.category in group.categories }
+                        .mapNotNull { it.document.parentFile?.uri }.distinct().size
+                    Card(Modifier.weight(1f).clickable { selectedGroup = group; selectedExtension = null },
+                        shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(group.icon, style = MaterialTheme.typography.headlineMedium)
+                            Text(group.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("$count files · $folderCount folders", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(dashboardFormatSize(bytes), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         }
                     }
-                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                 }
+                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 
@@ -307,7 +379,6 @@ internal fun AppDashboardPage(
                         }
                     }
                 }
-                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 
@@ -316,29 +387,117 @@ internal fun AppDashboardPage(
         if (recent.isEmpty()) {
             Text("No recent files in the current scan.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else recent.forEach { file ->
+            Row(Modifier.fillMaxWidth().clickable { onOpenRecentFile(file) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(fileTypeGlyph(file.document.name.orEmpty()), style = MaterialTheme.typography.titleLarge)
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(file.category.label + " · " + dashboardFormatSize(file.sizeBytes),
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(dashboardFormatSize(file.sizeBytes), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        if (statistics?.partialReasons?.isNotEmpty() == true) Text("Partial scan: " + statistics.partialReasons.joinToString(" "),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        if (statistics?.truncated == true) Text("The scan reached its safety limit. Some files may not be included.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+private data class DashboardCategoryGroup(
+    val id: String,
+    val title: String,
+    val icon: String,
+    val categories: List<StorageCategory>
+)
+
+@Composable
+private fun DashboardCategoryExplorer(
+    group: DashboardCategoryGroup,
+    files: List<StorageStatisticsFile>,
+    selectedExtension: String?,
+    onSelectExtension: (String?) -> Unit,
+    onBack: () -> Unit,
+    onOpen: (StorageStatisticsFile) -> Unit
+) {
+    val sortedFiles = files.sortedBy { it.document.name.orEmpty().lowercase(Locale.ROOT) }
+    val extensions = sortedFiles.groupBy { it.document.name.orEmpty().substringAfterLast('.', "unknown").lowercase(Locale.ROOT) }
+        .toList().sortedByDescending { it.second.size }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.TextButton(onClick = onBack) { Text("‹ Back") }
+            Column(Modifier.weight(1f)) {
+                Text(group.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("${files.size} files · ${dashboardFormatSize(files.sumOf { it.sizeBytes })}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (selectedExtension == null) {
+            Text(if (group.id == "documents") "DOCUMENT TYPES" else "FILE TYPES",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            if (extensions.isEmpty()) Text("No accessible files in this category.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            extensions.chunked(2).forEach { rowItems ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    rowItems.forEach { entry ->
+                        val extension = entry.first
+                        val sample = entry.second.firstOrNull()?.document?.name.orEmpty()
+                        Card(Modifier.weight(1f).clickable { onSelectExtension(extension) },
+                            shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(fileTypeGlyph(sample), style = MaterialTheme.typography.headlineMedium)
+                                Text(if (extension == "unknown") "Unknown type" else extension.uppercase(Locale.ROOT),
+                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("${entry.second.size} files · ${dashboardFormatSize(entry.second.sumOf { it.sizeBytes })}",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
         } else {
-            recent.forEach { file ->
-                Row(Modifier.fillMaxWidth().clickable { onOpenRecentFile(file) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(categoryGlyph(file.category.label), style = MaterialTheme.typography.titleLarge)
-                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text(file.category.label + " · " + dashboardFormatSize(file.sizeBytes),
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { onSelectExtension(null) }) { Text("‹ All ${group.title.lowercase(Locale.ROOT)} types") }
+            Text(if (selectedExtension == "unknown") "Unknown type" else selectedExtension!!.uppercase(Locale.ROOT),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            sortedFiles.filter {
+                it.document.name.orEmpty().substringAfterLast('.', "unknown").equals(selectedExtension, true)
+            }.forEach { file ->
+                Card(Modifier.fillMaxWidth().clickable { onOpen(file) }) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(fileTypeGlyph(file.document.name.orEmpty()), style = MaterialTheme.typography.headlineMedium)
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold)
+                            Text((file.document.parentFile?.name ?: "Storage") + " · " +
+                                (if (file.modifiedAt > 0L) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.modifiedAt)) else "Date unknown"),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(dashboardFormatSize(file.sizeBytes), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         }
-        if (statistics?.partialReasons?.isNotEmpty() == true) {
-            Text("Partial scan: " + statistics.partialReasons.joinToString(" "),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-        }
-        if (statistics?.truncated == true) {
-            Text("The scan reached its safety limit. Some files may not be included.",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-        }
-        Spacer(Modifier.height(10.dp))
     }
+}
+
+private fun fileTypeGlyph(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+    "apk" -> "🤖"
+    "pdf" -> "📕"
+    "doc", "docx", "odt", "rtf" -> "📝"
+    "xls", "xlsx", "ods", "csv" -> "📊"
+    "ppt", "pptx", "odp" -> "📽️"
+    "txt", "md", "log", "json", "xml" -> "📃"
+    "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg" -> "🖼️"
+    "zip", "rar", "7z", "tar", "gz", "bz2" -> "🗜️"
+    "mp3", "m4a", "aac", "wav", "ogg", "flac" -> "🎵"
+    "mp4", "mkv", "mov", "avi", "webm", "3gp" -> "🎬"
+    else -> "📄"
 }
 
 private fun categoryGlyph(label: String): String = when (label.lowercase(Locale.ROOT)) {
