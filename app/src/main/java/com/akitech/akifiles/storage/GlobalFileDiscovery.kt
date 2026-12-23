@@ -1,6 +1,8 @@
 package com.akitech.akifiles.storage
 
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 data class DiscoveredFile(
     val locationId: String,
@@ -44,6 +46,7 @@ object GlobalFileDiscovery {
         }
         var metadataFailures = 0
         val files = traversal.files.map { entry ->
+            currentCoroutineContext().ensureActive()
             val document = entry.document
             val size = runCatching { document.length().coerceAtLeast(0L) }
             val modified = runCatching { document.lastModified() }
