@@ -209,7 +209,7 @@ internal fun AppDashboardPage(
                     Text("▰", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text("Storage locations", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(if (total > 0L) "${formatSize(used)} used of ${formatSize(total)}" else "Capacity details unavailable",
+                        Text(if (total > 0L) "${dashboardFormatSize(used)} used of ${dashboardFormatSize(total)}" else "Capacity details unavailable",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(if (total > 0L) String.format(Locale.ROOT, "%.0f%%", usedPercent) else "—",
@@ -220,8 +220,8 @@ internal fun AppDashboardPage(
                         progress = { usedPercent / 100f }, modifier = Modifier.fillMaxWidth()
                     )
                     Row {
-                        Text("Used ${formatSize(used)}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
-                        Text("Free ${formatSize(free)}", style = MaterialTheme.typography.labelSmall)
+                        Text("Used ${dashboardFormatSize(used)}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+                        Text("Free ${dashboardFormatSize(free)}", style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 locations.forEach { location ->
@@ -230,7 +230,7 @@ internal fun AppDashboardPage(
                         Text("▣", color = MaterialTheme.colorScheme.primary)
                         Text(location.name, modifier = Modifier.weight(1f).padding(start = 9.dp),
                             style = MaterialTheme.typography.bodyMedium)
-                        Text(location.usedBytes?.let { formatSize(it) } ?: "Not scanned",
+                        Text(location.usedBytes?.let { dashboardFormatSize(it) } ?: "Not scanned",
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -273,7 +273,7 @@ internal fun AppDashboardPage(
                             Text(categoryGlyph(item.category.label), style = MaterialTheme.typography.headlineMedium)
                             Text(item.category.label, style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(formatSize(item.bytes), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Text(dashboardFormatSize(item.bytes), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                             Text("${item.fileCount} files · $folderCount folders",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(String.format(Locale.ROOT, "%.1f%% of scan", share),
@@ -322,7 +322,7 @@ internal fun AppDashboardPage(
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text(file.category.label + " · " + formatSize(file.sizeBytes),
+                        Text(file.category.label + " · " + dashboardFormatSize(file.sizeBytes),
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -351,3 +351,12 @@ private fun categoryGlyph(label: String): String = when (label.lowercase(Locale.
 }
 
 
+
+private fun dashboardFormatSize(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes B"
+    val units = arrayOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var index = -1
+    do { value /= 1024.0; index++ } while (value >= 1024.0 && index < units.lastIndex)
+    return String.format(Locale.ROOT, "%.1f %s", value, units[index.coerceAtMost(units.lastIndex)])
+}
