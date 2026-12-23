@@ -35,7 +35,7 @@ object GlobalFileDiscovery {
             maxEntries = MAX_ENTRIES_TOTAL,
             maxDepth = MAX_DEPTH
         )
-        val reasons = buildList {
+        val reasons = mutableListOf<String>().apply {
             addAll(traversal.partialReasons)
             if (unavailableCount > 0) {
                 add("$unavailableCount storage location(s) were unavailable or require user authorization.")
