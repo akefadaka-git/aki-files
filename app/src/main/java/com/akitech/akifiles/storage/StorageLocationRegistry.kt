@@ -202,6 +202,13 @@ enum class StorageCategory(val label: String) {
 
 data class CategoryStorageStats(val category: StorageCategory, val fileCount: Long, val bytes: Long)
 
+data class StorageStatisticsFile(
+    val document: DocumentFile,
+    val category: StorageCategory,
+    val sizeBytes: Long,
+    val modifiedAt: Long
+)
+
 data class StorageStatistics(
     val scannedFiles: Long,
     val scannedFolders: Long,
@@ -210,7 +217,8 @@ data class StorageStatistics(
     val inaccessibleFolders: Long,
     val truncated: Boolean,
     val partialReasons: List<String> = emptyList(),
-    val inaccessibleItems: Long = 0
+    val inaccessibleItems: Long = 0,
+    val files: List<StorageStatisticsFile> = emptyList()
 ) {
     fun category(category: StorageCategory): CategoryStorageStats =
         categories.firstOrNull { it.category == category } ?: CategoryStorageStats(category, 0, 0)
@@ -229,18 +237,21 @@ object StorageStatisticsScanner {
         val sizes = StorageCategory.values().associateWith { 0L }.toMutableMap()
         var bytes = 0L
         var metadataFailures = 0L
+        val scannedFiles = mutableListOf<StorageStatisticsFile>()
         traversal.files.forEach { entry ->
             currentCoroutineContext().ensureActive()
             val document = entry.document
             val sizeResult = runCatching { document.length().coerceAtLeast(0L) }
             val nameResult = runCatching { document.name.orEmpty() }
             val mimeResult = runCatching { document.type.orEmpty() }
-            if (sizeResult.isFailure || nameResult.isFailure || mimeResult.isFailure) metadataFailures++
+            val modifiedResult = runCatching { document.lastModified() }
+            if (sizeResult.isFailure || nameResult.isFailure || mimeResult.isFailure || modifiedResult.isFailure) metadataFailures++
             val size = sizeResult.getOrDefault(0L)
             bytes += size
             val category = classifyFile(nameResult.getOrDefault(""), mimeResult.getOrDefault(""))
             counts[category] = (counts[category] ?: 0L) + 1
             sizes[category] = (sizes[category] ?: 0L) + size
+            scannedFiles += StorageStatisticsFile(document, category, size, modifiedResult.getOrDefault(0L))
         }
         val partialReasons = traversal.partialReasons + if (metadataFailures > 0) {
             listOf("$metadataFailures file metadata record(s) could not be read.")
@@ -253,7 +264,8 @@ object StorageStatisticsScanner {
             inaccessibleFolders = traversal.inaccessibleFolders.toLong(),
             truncated = partialReasons.isNotEmpty(),
             partialReasons = partialReasons,
-            inaccessibleItems = traversal.inaccessibleItems.toLong() + metadataFailures
+            inaccessibleItems = traversal.inaccessibleItems.toLong() + metadataFailures,
+            files = scannedFiles
         )
     }
 
