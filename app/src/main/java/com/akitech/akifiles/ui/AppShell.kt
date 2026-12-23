@@ -185,7 +185,8 @@ internal fun AppDashboardPage(
     onRefresh: () -> Unit,
     onOpenCategory: (StorageCategory) -> Unit,
     onOpenStorageAnalysis: () -> Unit,
-    onOpenRecentFile: (StorageStatisticsFile) -> Unit
+    onOpenRecentFile: (StorageStatisticsFile) -> Unit,
+    onOpenWithFile: (StorageStatisticsFile) -> Unit
 ) {
     val used = locations.sumOf { it.usedBytes ?: 0L }
     val total = locations.sumOf { it.totalBytes ?: 0L }
@@ -217,7 +218,8 @@ internal fun AppDashboardPage(
             onBack = {
                 if (selectedExtension != null) selectedExtension = null else selectedGroup = null
             },
-            onOpen = onOpenRecentFile
+            onOpen = onOpenRecentFile,
+            onOpenWith = onOpenWithFile
         )
         return
     }
@@ -421,7 +423,8 @@ private fun DashboardCategoryExplorer(
     selectedExtension: String?,
     onSelectExtension: (String?) -> Unit,
     onBack: () -> Unit,
-    onOpen: (StorageStatisticsFile) -> Unit
+    onOpen: (StorageStatisticsFile) -> Unit,
+    onOpenWith: (StorageStatisticsFile) -> Unit
 ) {
     val sortedFiles = files.sortedBy { it.document.name.orEmpty().lowercase(Locale.ROOT) }
     val extensions = sortedFiles.groupBy { it.document.name.orEmpty().substringAfterLast('.', "unknown").lowercase(Locale.ROOT) }
@@ -478,7 +481,12 @@ private fun DashboardCategoryExplorer(
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        Text(dashboardFormatSize(file.sizeBytes), style = MaterialTheme.typography.labelSmall)
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(dashboardFormatSize(file.sizeBytes), style = MaterialTheme.typography.labelSmall)
+                            androidx.compose.material3.TextButton(onClick = { onOpenWith(file) }) {
+                                Text("Open with", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
                     }
                 }
             }
