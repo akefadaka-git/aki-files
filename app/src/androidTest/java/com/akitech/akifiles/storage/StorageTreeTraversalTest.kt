@@ -26,7 +26,8 @@ class StorageTreeTraversalTest {
         }
 
     @Test
-    fun depthBoundaryIsReportedInsteadOfClaimingCompleteCoverage() = runBlocking {
+    fun depthBoundaryIsReportedInsteadOfClaimingCompleteCoverage() {
+        runBlocking {
         val root = freshDirectory("depth")
         val child = File(root, "level-1").apply { mkdir() }
         File(child, "visible.txt").writeText("visible")
@@ -40,10 +41,12 @@ class StorageTreeTraversalTest {
         assertTrue(result.isPartial)
         assertTrue(result.files.isEmpty())
         root.deleteRecursively()
+        }
     }
 
     @Test
-    fun entryLimitStopsAtTheBoundaryAndReportsPartialCoverage() = runBlocking {
+    fun entryLimitStopsAtTheBoundaryAndReportsPartialCoverage() {
+        runBlocking {
         val root = freshDirectory("entries")
         repeat(5) { File(root, "file-$it.txt").writeText("item-$it") }
         val result = StorageTreeTraversal.scan(
@@ -57,10 +60,12 @@ class StorageTreeTraversalTest {
         assertTrue(result.entryLimitReached)
         assertTrue(result.isPartial)
         root.deleteRecursively()
+        }
     }
 
     @Test
-    fun cancellationIsObservedWhileScanningALargeDirectory() = runBlocking {
+    fun cancellationIsObservedWhileScanningALargeDirectory() {
+        runBlocking {
         val root = freshDirectory("cancellation")
         repeat(12_000) { index -> File(root, "item-$index.bin").writeBytes(byteArrayOf(1)) }
         val scanJob = launch(Dispatchers.IO) {
@@ -76,10 +81,12 @@ class StorageTreeTraversalTest {
 
         assertTrue("The large scan must stop when its coroutine is cancelled", scanJob.isCancelled)
         root.deleteRecursively()
+        }
     }
 
     @Test
-    fun depthFortyIsAllowedButDepthFortyOneIsReported() = runBlocking {
+    fun depthFortyIsAllowedButDepthFortyOneIsReported() {
+        runBlocking {
         val root = freshDirectory("depth-40")
         var cursor = root
         repeat(41) { index ->
@@ -96,5 +103,6 @@ class StorageTreeTraversalTest {
         assertTrue(result.partialReasons.any { it.contains("depth", ignoreCase = true) })
         assertFalse(result.files.any { it.document.name == "deep.txt" })
         root.deleteRecursively()
+        }
     }
 }
