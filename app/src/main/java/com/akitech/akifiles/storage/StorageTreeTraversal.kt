@@ -76,7 +76,9 @@ internal object StorageTreeTraversal {
             }
 
             val pending = queue.removeFirst()
-            val directoryUri = runCatching { pending.directory.uri.toString() }.getOrElse {
+            val directoryUri = try {
+                pending.directory.uri.toString()
+            } catch (_: Exception) {
                 inaccessibleFolders++
                 continue
             }
@@ -101,11 +103,15 @@ internal object StorageTreeTraversal {
                 }
                 inspectedEntries++
 
-                val isDirectory = runCatching { child.isDirectory }.getOrElse {
+                val isDirectory = try {
+                    child.isDirectory
+                } catch (_: Exception) {
                     inaccessibleItems++
                     continue
                 }
-                val isFile = if (isDirectory) false else runCatching { child.isFile }.getOrElse {
+                val isFile = if (isDirectory) false else try {
+                    child.isFile
+                } catch (_: Exception) {
                     inaccessibleItems++
                     continue
                 }
