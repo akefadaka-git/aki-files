@@ -348,11 +348,11 @@ internal fun AppDashboardPage(
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("BROWSE CATEGORIES", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            Text("Tap a category to explore", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        DashboardSectionHeader(
+            title = "BROWSE CATEGORIES",
+            subtitle = "Choose a category, then a file type",
+            trailing = "Tap to explore"
+        )
         groups.chunked(2).forEach { rowItems ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 rowItems.forEach { group ->
