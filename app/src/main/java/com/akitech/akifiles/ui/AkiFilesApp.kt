@@ -1352,7 +1352,7 @@ private fun StorageHomePanel(
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(location.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(location.description + " · " + if (location.mounted) "Available" else "Not mounted",
+                                    Text(location.description + " · " + if (!location.availabilityKnown) "Availability unknown" else if (location.mounted) "Available" else "Not mounted",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (location.needsUserGrant) Text("Access needed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
