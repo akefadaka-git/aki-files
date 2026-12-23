@@ -30,6 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
@@ -109,6 +112,19 @@ fun AkiFilesApp() {
     val entries = remember { mutableStateListOf<DocumentFile>() }
     val selectedUris = storageState.selectedUris
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val owner = lifecycleOwner
+        if (owner == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) locationRefreshKey++
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
+        }
+    }
 
     var viewMode by rememberSaveable { mutableStateOf(BrowserView.TILES.name) }
     var itemScale by rememberSaveable { mutableStateOf(ItemScale.MEDIUM.name) }
@@ -327,8 +343,19 @@ fun AkiFilesApp() {
     }
 
     LaunchedEffect(locationRefreshKey) {
-        storageLocations = withContext(Dispatchers.IO) {
+        val discovered = withContext(Dispatchers.IO) {
             runCatching { StorageLocationRegistry.discover(context) }.getOrDefault(emptyList())
+        }
+        storageLocations = discovered
+        val selectedRoot = rootUri
+        if (selectedRoot != null && discovered.none {
+                it.rootUri == selectedRoot && it.mounted && !it.needsUserGrant && it.root != null
+            }) {
+            rootUri = null
+            currentDocument = null
+            parents = emptyList()
+            selectedUris.clear()
+            errorMessage = "The selected storage is unavailable or access was revoked. Reconnect it from Storage Home."
         }
     }
 
