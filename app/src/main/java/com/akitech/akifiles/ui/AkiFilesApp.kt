@@ -82,7 +82,8 @@ private suspend fun <T> captureFailure(block: suspend () -> T): Result<T> =
 fun AkiFilesApp() {
     val context = LocalContext.current
     val storageState = remember { StorageScreenState() }
-    var storageLocations by remember { mutableStateOf(runCatching { StorageLocationRegistry.discover(context) }.getOrDefault(emptyList())) }
+    var storageLocations by remember { mutableStateOf(emptyList<StorageLocation>()) }
+    var locationRefreshKey by remember { mutableIntStateOf(0) }
     var rootUri by storageState.rootUri
     var statsVisible by rememberSaveable { mutableStateOf(false) }
     var statsLoading by remember { mutableStateOf(false) }
@@ -95,7 +96,7 @@ fun AkiFilesApp() {
     val allFilesAccessGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
     var refreshKey by remember { mutableIntStateOf(0) }
     val allFilesAccessSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        storageLocations = StorageLocationRegistry.discover(context)
+        locationRefreshKey++
         refreshKey++
     }
     var storageMenu by remember { mutableStateOf(false) }
@@ -276,7 +277,7 @@ fun AkiFilesApp() {
                 it.uri == uri && it.isReadPermission
             }
             if (hasGrant) {
-                storageLocations = StorageLocationRegistry.discover(context)
+                locationRefreshKey++
                 rootUri = uri
                 statsVisible = false
                 searchQuery = ""
@@ -323,6 +324,12 @@ fun AkiFilesApp() {
                 }
             }
         )
+    }
+
+    LaunchedEffect(locationRefreshKey) {
+        storageLocations = withContext(Dispatchers.IO) {
+            runCatching { StorageLocationRegistry.discover(context) }.getOrDefault(emptyList())
+        }
     }
 
     LaunchedEffect(rootUri) {
@@ -739,7 +746,7 @@ fun AkiFilesApp() {
                         statistics = storageStats,
                         loading = statsLoading,
                         onBack = { statsVisible = false },
-                        onRefresh = { storageLocations = StorageLocationRegistry.discover(context); refreshKey++ },
+                        onRefresh = { locationRefreshKey++; refreshKey++ },
                         onOpenLocation = { location ->
                             if (location.root != null && !location.needsUserGrant) {
                                 rootUri = location.rootUri
@@ -791,7 +798,7 @@ fun AkiFilesApp() {
                             } else folderPicker.launch(null)
                         },
                         allFilesAccessGranted = allFilesAccessGranted,
-                        onRefresh = { storageLocations = StorageLocationRegistry.discover(context) }
+                        onRefresh = { locationRefreshKey++ }
                     )
                 }
             } else if (statsVisible) {
@@ -1362,7 +1369,7 @@ private fun StorageHomePanel(
                                 Text("Capacity details are not exposed by this provider.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onOpen(location) }, enabled = location.mounted, modifier = Modifier.weight(1f)) {
+                                Button(onClick = { onOpen(location) }, enabled = location.mounted || location.needsUserGrant, modifier = Modifier.weight(1f)) {
                                     Text(if (location.needsUserGrant) "Grant access" else "Browse")
                                 }
                                 OutlinedButton(onClick = { onAnalyze(location) }, enabled = location.root != null && !location.needsUserGrant) { Text("Analyze") }
