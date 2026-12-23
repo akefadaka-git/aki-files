@@ -791,7 +791,21 @@ fun AkiFilesApp() {
                         statsVisible = true
                         activeDestinationName = AppDestination.STORAGE.name
                     },
-                    onOpenRecentFile = { file -> openDocument(context, file.document) }
+                    onOpenRecentFile = { file ->
+                        when (FileOpenRouter.resolve(file.document.type, file.document.name).viewer) {
+                            BuiltInViewer.TEXT -> textViewer = file.document
+                            BuiltInViewer.PDF -> pdfViewer = file.document
+                            BuiltInViewer.AUDIO -> { mediaViewer = file.document; mediaIsVideo = false }
+                            BuiltInViewer.VIDEO -> { mediaViewer = file.document; mediaIsVideo = true }
+                            BuiltInViewer.IMAGE -> {
+                                val images = storageStats?.files.orEmpty().filter { it.category == StorageCategory.IMAGE }.map { it.document }
+                                gallery = images.ifEmpty { listOf(file.document) }
+                                galleryIndex = gallery.indexOfFirst { it.uri == file.document.uri }.coerceAtLeast(0)
+                            }
+                            else -> openWithDocument(context, file.document)
+                        }
+                    },
+                    onOpenWithFile = { file -> openWithDocument(context, file.document) }
                 )
             }
             AppDestination.STORAGE -> Column(
