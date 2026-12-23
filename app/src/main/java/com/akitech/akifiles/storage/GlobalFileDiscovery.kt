@@ -26,6 +26,7 @@ object GlobalFileDiscovery {
     suspend fun scan(locations: List<StorageLocation>): GlobalDiscoveryResult {
         val eligible = locations.filter { it.mounted && !it.needsUserGrant && it.root != null }
         val unavailableCount = locations.size - eligible.size
+        val noLocationsAvailable = locations.isEmpty()
         val traversal = StorageTreeTraversal.scan(
             roots = eligible.map { location ->
                 StorageTraversalRoot(location.id, location.name, location.root!!)
@@ -38,6 +39,7 @@ object GlobalFileDiscovery {
             if (unavailableCount > 0) {
                 add("$unavailableCount storage location(s) were unavailable or require user authorization.")
             }
+            if (noLocationsAvailable) add("No storage locations were available for scanning.")
         }
         val files = traversal.files.map { entry ->
             val document = entry.document
