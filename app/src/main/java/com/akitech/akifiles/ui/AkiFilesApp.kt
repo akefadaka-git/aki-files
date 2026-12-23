@@ -1063,7 +1063,7 @@ fun AkiFilesApp() {
                 migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (migrationBusy) CircularProgressIndicator()
             }
-            AppDestination.ANALYSIS -> StorageAnalysisPage(entries.toList(), { refreshKey++ }, { activeDestinationName = AppDestination.STORAGE.name }, { openDocument(context, it) }, padding)
+            AppDestination.ANALYSIS -> DeviceIntelligencePage(padding)
             AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
             AppDestination.SETTINGS -> SettingsPage(viewMode, itemScale, sortMode, groupMode, filterMode, allFilesAccessGranted,
                 { viewMode = it }, { itemScale = it }, { sortMode = it }, { groupMode = it }, { filterMode = it },
