@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.dp
 import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageStatistics
+import com.akitech.akifiles.storage.StorageCategory
+import com.akitech.akifiles.storage.DiscoveredFile
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 internal fun initialAppDestination(): AppDestination = AppDestination.STORAGE
@@ -175,7 +178,9 @@ internal fun AppDashboardPage(
     locations: List<StorageLocation>,
     statistics: StorageStatistics?,
     loading: Boolean,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenCategory: (StorageCategory) -> Unit,
+    onOpenRecentFile: (DiscoveredFile) -> Unit
 ) {
     val used = locations.sumOf { it.usedBytes ?: 0L }
     val total = locations.sumOf { it.totalBytes ?: 0L }
@@ -267,7 +272,7 @@ internal fun AppDashboardPage(
                         .mapNotNull { it.document.parentFile?.uri }.distinct().size
                     val share = if (statistics.scannedBytes > 0L)
                         item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
-                    Card(Modifier.fillMaxWidth().clickable { onNavigate(AppDestination.ANALYSIS) },
+                    Card(Modifier.fillMaxWidth().clickable { onOpenCategory(item.category) },
                         shape = RoundedCornerShape(16.dp)) {
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(categoryGlyph(item.category.label), style = MaterialTheme.typography.headlineMedium)
@@ -292,7 +297,7 @@ internal fun AppDashboardPage(
         ) {
             val quickTiles = listOf(
                 Triple("Downloads", "⇩", AppDestination.STORAGE),
-                Triple("Storage analysis", "◔", AppDestination.ANALYSIS),
+                Triple("Storage analysis", "◔", AppDestination.STORAGE),
                 Triple("Device intelligence", "▤", AppDestination.ANALYSIS),
                 Triple("Secure vault", "▣", AppDestination.VAULT),
                 Triple("File sharing", "⇧", AppDestination.FILE_SHARE),
@@ -317,7 +322,7 @@ internal fun AppDashboardPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             recent.forEach { file ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { onOpenRecentFile(file) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(categoryGlyph(file.category.label), style = MaterialTheme.typography.titleLarge)
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
