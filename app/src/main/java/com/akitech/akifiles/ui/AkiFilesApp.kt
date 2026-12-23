@@ -1397,6 +1397,9 @@ private fun StorageStatisticsPanel(
             TextButton(onClick = onRefresh) { Text("Refresh") }
         }
         Text(locationName, style = MaterialTheme.typography.titleMedium)
+        statistics?.takeIf { it.partialReasons.isNotEmpty() }?.let { result ->
+            Text("Partial scan: " + result.partialReasons.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         val selected = locations.firstOrNull { it.name == locationName }
         if (selected?.totalBytes != null && selected.freeBytes != null) {
             val total = selected.totalBytes
