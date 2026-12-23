@@ -583,15 +583,7 @@ fun AkiFilesApp() {
     }
 
     if (aboutDialog) {
-        AlertDialog(onDismissRequest = { aboutDialog = false }, title = { Text("About AKI FILES") }, text = {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(AppIdentity.NAME, fontWeight = FontWeight.Bold)
-                Text(AppIdentity.TAGLINE)
-                Text("A private-first file workspace with local storage access, encrypted secure storage and built-in file experiences.")
-                Text("Your files remain in storage locations you explicitly select. AI organization features are advisory and require your confirmation for actions.")
-                Text("Version 0.1.0  •  Aki Tech PLC")
-            }
-        }, confirmButton = { TextButton(onClick = { aboutDialog = false }) { Text("Close") } })
+        AboutAkiFilesDialog(onDismiss = { aboutDialog = false })
     }
 
     if (showVaultBrowser && vaultUnlocked) {
@@ -1850,6 +1842,68 @@ private fun FileSharePage(onChooseFile: () -> Unit, onOpenStorage: () -> Unit, c
         Text("AKI FILES grants temporary read access to the selected item. The receiving app or service controls delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+@Composable
+private fun AboutAkiFilesDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("About AKI FILES") },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(AppIdentity.NAME, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(AppIdentity.TAGLINE, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("A private-first file workspace for storage, file management, secure Vault access and intelligent media experiences.")
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("DEVELOPED BY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("Akefa Ayele Daka", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("+251916546488")
+                        Text("akefadaka@gmail.com")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:+251916546488")))
+                                }.onFailure {
+                                    android.widget.Toast.makeText(context, "No phone app is available.", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("Call") }
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:akefadaka@gmail.com")))
+                                }.onFailure {
+                                    android.widget.Toast.makeText(context, "No email app is available.", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("Email") }
+                        }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("AKI MEDIA PLAYER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("A shared, offline-first media experience for images, animated images, video and audio. The media core is being designed for both AKI FILES integration and a future standalone AKI Media Player app.")
+                        Text("Playback and viewing remain local. Optional AI assistance is separate and must use an authorized, consent-based IROKA connection.")
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("PRIVACY & SECURITY", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Storage access follows Android permissions and user-selected locations. Vault content remains private and is not included in public media indexing, persistent queues or AI requests by default.")
+                    }
+                }
+                Text("Version 0.1.0  •  Aki Tech PLC", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
 @Composable
 private fun SettingsPage(viewMode: String, itemScale: String, sortMode: String, groupMode: String, filterMode: String, allFilesAccessGranted: Boolean,
     onViewMode: (String) -> Unit, onItemScale: (String) -> Unit, onSortMode: (String) -> Unit, onGroupMode: (String) -> Unit, onFilterMode: (String) -> Unit,
