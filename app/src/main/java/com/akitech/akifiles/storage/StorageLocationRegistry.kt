@@ -167,7 +167,8 @@ data class StorageStatistics(
     val categories: List<CategoryStorageStats>,
     val inaccessibleFolders: Long,
     val truncated: Boolean,
-    val partialReasons: List<String> = emptyList()
+    val partialReasons: List<String> = emptyList(),
+    val inaccessibleItems: Long = 0
 ) {
     fun category(category: StorageCategory): CategoryStorageStats =
         categories.firstOrNull { it.category == category } ?: CategoryStorageStats(category, 0, 0)
@@ -185,22 +186,31 @@ object StorageStatisticsScanner {
         val counts = StorageCategory.values().associateWith { 0L }.toMutableMap()
         val sizes = StorageCategory.values().associateWith { 0L }.toMutableMap()
         var bytes = 0L
+        var metadataFailures = 0L
         traversal.files.forEach { entry ->
             val document = entry.document
-            val size = runCatching { document.length().coerceAtLeast(0L) }.getOrDefault(0L)
+            val sizeResult = runCatching { document.length().coerceAtLeast(0L) }
+            val nameResult = runCatching { document.name.orEmpty() }
+            val mimeResult = runCatching { document.type.orEmpty() }
+            if (sizeResult.isFailure || nameResult.isFailure || mimeResult.isFailure) metadataFailures++
+            val size = sizeResult.getOrDefault(0L)
             bytes += size
-            val category = classifyFile(document.name.orEmpty(), document.type.orEmpty())
+            val category = classifyFile(nameResult.getOrDefault(""), mimeResult.getOrDefault(""))
             counts[category] = (counts[category] ?: 0L) + 1
             sizes[category] = (sizes[category] ?: 0L) + size
         }
+        val partialReasons = traversal.partialReasons + if (metadataFailures > 0) {
+            listOf("$metadataFailures file metadata record(s) could not be read.")
+        } else emptyList()
         return StorageStatistics(
             scannedFiles = traversal.files.size.toLong(),
             scannedFolders = (traversal.scannedFolders - 1).coerceAtLeast(0).toLong(),
             scannedBytes = bytes,
             categories = StorageCategory.values().map { CategoryStorageStats(it, counts[it] ?: 0L, sizes[it] ?: 0L) },
             inaccessibleFolders = traversal.inaccessibleFolders.toLong(),
-            truncated = traversal.isPartial,
-            partialReasons = traversal.partialReasons
+            truncated = partialReasons.isNotEmpty(),
+            partialReasons = partialReasons,
+            inaccessibleItems = traversal.inaccessibleItems.toLong() + metadataFailures
         )
     }
 
