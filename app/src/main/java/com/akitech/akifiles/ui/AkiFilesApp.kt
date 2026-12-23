@@ -83,10 +83,6 @@ fun AkiFilesApp() {
     val context = LocalContext.current
     val storageState = remember { StorageScreenState() }
     var storageLocations by remember { mutableStateOf(StorageLocationRegistry.discover(context)) }
-    val initialStorageRoots = remember {
-        storageLocations.filter { it.root != null && !it.needsUserGrant }.mapNotNull { it.rootUri }
-    }
-    var storageRoots by remember { mutableStateOf(initialStorageRoots) }
     var rootUri by storageState.rootUri
     var statsVisible by rememberSaveable { mutableStateOf(false) }
     var statsLoading by remember { mutableStateOf(false) }
@@ -280,8 +276,6 @@ fun AkiFilesApp() {
                 it.uri == uri && it.isReadPermission
             }
             if (hasGrant) {
-                storageRoots = (context.contentResolver.persistedUriPermissions
-                    .filter { it.isReadPermission }.map { it.uri } + uri).distinct()
                 storageLocations = StorageLocationRegistry.discover(context)
                 rootUri = uri
                 statsVisible = false
