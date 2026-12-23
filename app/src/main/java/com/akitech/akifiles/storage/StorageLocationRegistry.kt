@@ -8,7 +8,6 @@ import android.os.StatFs
 import android.os.storage.StorageManager
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
-import java.util.ArrayDeque
 
 enum class StorageLocationKind { INTERNAL, REMOVABLE, USB_OR_EXTERNAL, DOCUMENT_PROVIDER }
 
@@ -51,16 +50,37 @@ object StorageLocationRegistry {
         val manager = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
         if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             manager.storageVolumes.forEachIndexed { index, volume ->
-                val directory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) volume.directory else null
-                if (directory == null || volume.isPrimary) return@forEachIndexed
+                if (volume.isPrimary) return@forEachIndexed
                 val state = runCatching { volume.state }.getOrDefault(Environment.MEDIA_UNKNOWN)
                 val mounted = state == Environment.MEDIA_MOUNTED
+                val label = runCatching { volume.getDescription(context) }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: volume.uuid?.takeIf { it.isNotBlank() }
+                    ?: "External storage ${index + 1}"
+                val kind = if (volume.isRemovable) StorageLocationKind.REMOVABLE else StorageLocationKind.USB_OR_EXTERNAL
+                val directory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) volume.directory else null
+
+                if (directory == null) {
+                    // API 28–29 expose StorageVolume metadata but not its filesystem directory.
+                    // Represent the volume honestly and let the user connect it through SAF.
+                    val identity = volume.uuid?.takeIf { it.isNotBlank() } ?: "slot-$index"
+                    val id = "volume-unresolved:$identity"
+                    results.putIfAbsent(id, StorageLocation(
+                        id = id,
+                        name = label,
+                        kind = kind,
+                        rootUri = null,
+                        root = null,
+                        mounted = mounted,
+                        totalBytes = null,
+                        freeBytes = null,
+                        needsUserGrant = true,
+                        description = "Android does not expose this volume's filesystem path on this API level. Connect it with the Android storage picker."
+                    ))
+                    return@forEachIndexed
+                }
+
                 val stats = if (mounted) runCatching { StatFs(directory.absolutePath) }.getOrNull() else null
                 val root = DocumentFile.fromFile(directory)
-                val kind = if (volume.isRemovable) StorageLocationKind.REMOVABLE else StorageLocationKind.USB_OR_EXTERNAL
-                val label = runCatching { volume.getDescription(context) }.getOrNull()
-                    ?.takeIf { it.isNotBlank() } ?: directory.name?.takeIf { it.isNotBlank() }
-                    ?: "External storage ${index + 1}"
                 val id = "volume:${directory.absolutePath}"
                 results[id] = StorageLocation(
                     id = id,
@@ -91,10 +111,10 @@ object StorageLocationRegistry {
                         kind = StorageLocationKind.DOCUMENT_PROVIDER,
                         rootUri = uri,
                         root = document,
-                        mounted = document.exists(),
+                        mounted = runCatching { document.exists() }.getOrDefault(false),
                         totalBytes = null,
                         freeBytes = null,
-                        needsUserGrant = !document.canRead(),
+                        needsUserGrant = !runCatching { document.canRead() }.getOrDefault(false),
                         description = "User-authorized folder or document provider"
                     )
                 }
@@ -122,7 +142,8 @@ data class StorageStatistics(
     val scannedBytes: Long,
     val categories: List<CategoryStorageStats>,
     val inaccessibleFolders: Long,
-    val truncated: Boolean
+    val truncated: Boolean,
+    val partialReasons: List<String> = emptyList()
 ) {
     fun category(category: StorageCategory): CategoryStorageStats =
         categories.firstOrNull { it.category == category } ?: CategoryStorageStats(category, 0, 0)
@@ -131,49 +152,31 @@ data class StorageStatistics(
 object StorageStatisticsScanner {
     private const val MAX_ENTRIES = 100_000
 
-    fun scan(root: DocumentFile): StorageStatistics {
+    suspend fun scan(root: DocumentFile): StorageStatistics {
+        val traversal = StorageTreeTraversal.scan(
+            roots = listOf(StorageTraversalRoot("statistics-root", root.name ?: "Selected storage", root)),
+            maxEntries = MAX_ENTRIES,
+            maxDepth = Int.MAX_VALUE
+        )
         val counts = StorageCategory.values().associateWith { 0L }.toMutableMap()
         val sizes = StorageCategory.values().associateWith { 0L }.toMutableMap()
-        val queue = ArrayDeque<DocumentFile>()
-        val visited = HashSet<String>()
-        queue.add(root)
-        var files = 0L
-        var folders = 0L
         var bytes = 0L
-        var inaccessible = 0L
-        var truncated = false
-        var inspected = 0
-
-        while (queue.isNotEmpty()) {
-            if (inspected >= MAX_ENTRIES) { truncated = true; break }
-            val directory = queue.removeFirst()
-            if (!visited.add(directory.uri.toString())) continue
-            val children = runCatching { directory.listFiles().toList() }
-            if (children.isFailure) { inaccessible++; continue }
-            children.getOrThrow().forEach { item ->
-                inspected++
-                if (item.isDirectory) {
-                    folders++
-                    queue.addLast(item)
-                } else if (item.isFile) {
-                    files++
-                    val size = runCatching { item.length().coerceAtLeast(0L) }.getOrDefault(0L)
-                    bytes += size
-                    val category = classifyFile(item.name.orEmpty(), item.type.orEmpty())
-                    counts[category] = (counts[category] ?: 0L) + 1
-                    sizes[category] = (sizes[category] ?: 0L) + size
-                }
-                if (inspected >= MAX_ENTRIES) { truncated = true; return@forEach }
-            }
-            if (truncated) break
+        traversal.files.forEach { entry ->
+            val document = entry.document
+            val size = runCatching { document.length().coerceAtLeast(0L) }.getOrDefault(0L)
+            bytes += size
+            val category = classifyFile(document.name.orEmpty(), document.type.orEmpty())
+            counts[category] = (counts[category] ?: 0L) + 1
+            sizes[category] = (sizes[category] ?: 0L) + size
         }
         return StorageStatistics(
-            scannedFiles = files,
-            scannedFolders = folders,
+            scannedFiles = traversal.files.size.toLong(),
+            scannedFolders = (traversal.scannedFolders - 1).coerceAtLeast(0).toLong(),
             scannedBytes = bytes,
             categories = StorageCategory.values().map { CategoryStorageStats(it, counts[it] ?: 0L, sizes[it] ?: 0L) },
-            inaccessibleFolders = inaccessible,
-            truncated = truncated
+            inaccessibleFolders = traversal.inaccessibleFolders.toLong(),
+            truncated = traversal.isPartial,
+            partialReasons = traversal.partialReasons
         )
     }
 
