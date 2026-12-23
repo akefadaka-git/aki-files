@@ -29,40 +29,57 @@ data class StorageLocation(
 object StorageLocationRegistry {
     fun discover(context: Context): List<StorageLocation> {
         val results = linkedMapOf<String, StorageLocation>()
-        val internal = Environment.getExternalStorageDirectory()
-        if (internal.exists()) {
+
+        val internal = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+        if (internal != null && runCatching { internal.exists() }.getOrDefault(false)) {
             val stats = runCatching { StatFs(internal.absolutePath) }.getOrNull()
             val root = DocumentFile.fromFile(internal)
-            results["internal:${internal.absolutePath}"] = StorageLocation(
-                id = "internal:${internal.absolutePath}",
+            val mounted = runCatching {
+                Environment.getExternalStorageState(internal) == Environment.MEDIA_MOUNTED
+            }.getOrDefault(false)
+            val canRead = runCatching { root.canRead() }.getOrDefault(false)
+            val id = "internal:${internal.absolutePath}"
+            results[id] = StorageLocation(
+                id = id,
                 name = "Internal shared storage",
                 kind = StorageLocationKind.INTERNAL,
                 rootUri = Uri.fromFile(internal),
                 root = root,
-                mounted = Environment.getExternalStorageState(internal) == Environment.MEDIA_MOUNTED,
+                mounted = mounted,
                 totalBytes = stats?.totalBytes,
                 freeBytes = stats?.availableBytes,
-                needsUserGrant = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) || !root.canRead(),
+                needsUserGrant = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                    !runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)) || !canRead,
                 description = "Device shared files"
             )
         }
 
-        val manager = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
-        if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            manager.storageVolumes.forEachIndexed { index, volume ->
-                if (volume.isPrimary) return@forEachIndexed
+        val manager = runCatching {
+            context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+        }.getOrNull()
+        val volumes = runCatching { manager?.storageVolumes.orEmpty() }.getOrDefault(emptyList())
+        volumes.forEachIndexed { index, volume ->
+            if (runCatching { volume.isPrimary }.getOrDefault(false)) return@forEachIndexed
+
+            // Individual StorageVolume/provider metadata can fail when removable media
+            // disappears during discovery. Isolate each volume so one bad provider cannot
+            // crash app composition or hide every other storage location.
+            runCatching {
                 val state = runCatching { volume.state }.getOrDefault(Environment.MEDIA_UNKNOWN)
                 val mounted = state == Environment.MEDIA_MOUNTED
+                val uuid = runCatching { volume.uuid }.getOrNull()?.takeIf { it.isNotBlank() }
                 val label = runCatching { volume.getDescription(context) }.getOrNull()
-                    ?.takeIf { it.isNotBlank() } ?: volume.uuid?.takeIf { it.isNotBlank() }
-                    ?: "External storage ${index + 1}"
-                val kind = if (volume.isRemovable) StorageLocationKind.REMOVABLE else StorageLocationKind.USB_OR_EXTERNAL
-                val directory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) volume.directory else null
+                    ?.takeIf { it.isNotBlank() } ?: uuid ?: "External storage ${index + 1}"
+                val removable = runCatching { volume.isRemovable }.getOrDefault(false)
+                val kind = if (removable) StorageLocationKind.REMOVABLE else StorageLocationKind.USB_OR_EXTERNAL
+                val directory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    runCatching { volume.directory }.getOrNull()
+                } else null
 
                 if (directory == null) {
                     // API 28–29 expose StorageVolume metadata but not its filesystem directory.
                     // Represent the volume honestly and let the user connect it through SAF.
-                    val identity = volume.uuid?.takeIf { it.isNotBlank() } ?: "slot-$index"
+                    val identity = uuid ?: "slot-$index"
                     val id = "volume-unresolved:$identity"
                     results.putIfAbsent(id, StorageLocation(
                         id = id,
@@ -76,57 +93,64 @@ object StorageLocationRegistry {
                         needsUserGrant = true,
                         description = "Android does not expose this volume's filesystem path on this API level. Connect it with the Android storage picker."
                     ))
-                    return@forEachIndexed
+                } else {
+                    val stats = if (mounted) runCatching { StatFs(directory.absolutePath) }.getOrNull() else null
+                    val root = DocumentFile.fromFile(directory)
+                    val canRead = runCatching { root.canRead() }.getOrDefault(false)
+                    val id = "volume:${directory.absolutePath}"
+                    results[id] = StorageLocation(
+                        id = id,
+                        name = label,
+                        kind = kind,
+                        rootUri = Uri.fromFile(directory),
+                        root = root.takeIf { mounted && canRead },
+                        mounted = mounted,
+                        totalBytes = stats?.totalBytes,
+                        freeBytes = stats?.availableBytes,
+                        needsUserGrant = mounted && ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                            !runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)) || !canRead),
+                        description = if (removable) "Removable storage" else "External shared storage"
+                    )
                 }
-
-                val stats = if (mounted) runCatching { StatFs(directory.absolutePath) }.getOrNull() else null
-                val root = DocumentFile.fromFile(directory)
-                val id = "volume:${directory.absolutePath}"
-                results[id] = StorageLocation(
-                    id = id,
-                    name = label,
-                    kind = kind,
-                    rootUri = Uri.fromFile(directory),
-                    root = root.takeIf { mounted && it.canRead() },
-                    mounted = mounted,
-                    totalBytes = stats?.totalBytes,
-                    freeBytes = stats?.availableBytes,
-                    needsUserGrant = mounted && ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) || !root.canRead()),
-                    description = if (volume.isRemovable) "Removable storage" else "External shared storage"
-                )
             }
         }
 
-        runCatching { context.contentResolver.persistedUriPermissions }
-            .getOrDefault(emptyList())
-            .filter { it.isReadPermission }
-            .forEachIndexed { index, permission ->
+        val persistedPermissions = runCatching {
+            context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }
+        }.getOrDefault(emptyList())
+        persistedPermissions.forEachIndexed { index, permission ->
+            runCatching {
                 val uri = permission.uri
-                val document = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull()
+                val document = DocumentFile.fromTreeUri(context, uri) ?: return@runCatching
+                val name = runCatching { document.name }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: "Granted location ${index + 1}"
+                val exists = runCatching { document.exists() }.getOrDefault(false)
+                val canRead = runCatching { document.canRead() }.getOrDefault(false)
                 val id = "provider:$uri"
-                if (document != null && id !in results) {
+                if (id !in results) {
                     results[id] = StorageLocation(
                         id = id,
-                        name = document.name?.takeIf { it.isNotBlank() } ?: "Granted location ${index + 1}",
+                        name = name,
                         kind = StorageLocationKind.DOCUMENT_PROVIDER,
                         rootUri = uri,
-                        root = document,
-                        mounted = runCatching { document.exists() }.getOrDefault(false),
+                        root = document.takeIf { exists && canRead },
+                        mounted = exists,
                         totalBytes = null,
                         freeBytes = null,
-                        needsUserGrant = !runCatching { document.canRead() }.getOrDefault(false),
+                        needsUserGrant = !canRead,
                         description = "User-authorized folder or document provider"
                     )
                 }
             }
+        }
         return results.values.toList()
     }
 
-    fun resolve(context: Context, uri: Uri): DocumentFile? =
+    fun resolve(context: Context, uri: Uri): DocumentFile? = runCatching {
         if (uri.scheme == "file") uri.path?.let { DocumentFile.fromFile(File(it)) }
         else DocumentFile.fromTreeUri(context, uri)
+    }.getOrNull()
 }
-
 enum class StorageCategory(val label: String) {
     PDF("PDF"), WORD("Word"), SPREADSHEET("Excel / spreadsheets"),
     PRESENTATION("PowerPoint"), TEXT("Text / notes"), OTHER_DOCUMENTS("Other documents"),
