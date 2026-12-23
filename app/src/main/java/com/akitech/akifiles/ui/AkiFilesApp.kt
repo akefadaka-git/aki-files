@@ -92,6 +92,7 @@ fun AkiFilesApp() {
     var rootUri by storageState.rootUri
     var statsVisible by rememberSaveable { mutableStateOf(false) }
     var statsLoading by remember { mutableStateOf(false) }
+    var dashboardLoading by remember { mutableStateOf(false) }
     var storageStats by remember { mutableStateOf<StorageStatistics?>(null) }
     var statsLocationName by remember { mutableStateOf("Internal shared storage") }
     var selectedAnalysisCategory by remember { mutableStateOf<StorageCategory?>(null) }
@@ -384,6 +385,28 @@ fun AkiFilesApp() {
             } else {
                 storageStats = null
                 statsLoading = false
+            }
+        }
+    }
+
+
+    LaunchedEffect(activeDestinationName, rootUri, refreshKey, locationRefreshKey) {
+        if (activeDestinationName == AppDestination.DASHBOARD.name) {
+            val scanRoot = currentDocument ?: storageLocations.firstOrNull {
+                it.kind == StorageLocationKind.INTERNAL && it.root != null && !it.needsUserGrant
+            }?.root
+            if (scanRoot != null) {
+                dashboardLoading = true
+                try {
+                    storageStats = withContext(Dispatchers.IO) { StorageStatisticsScanner.scan(scanRoot) }
+                } catch (_: Exception) {
+                    storageStats = null
+                } finally {
+                    dashboardLoading = false
+                }
+            } else {
+                storageStats = null
+                dashboardLoading = false
             }
         }
     }
@@ -750,7 +773,13 @@ fun AkiFilesApp() {
     ) { padding ->
         when (activeDestination) {
             AppDestination.DASHBOARD -> Box(Modifier.fillMaxSize().padding(padding)) {
-                AppDashboardPage(onNavigate = { destination -> activeDestinationName = destination.name })
+                AppDashboardPage(
+                    onNavigate = { destination -> activeDestinationName = destination.name },
+                    locations = storageLocations,
+                    statistics = storageStats,
+                    loading = dashboardLoading,
+                    onRefresh = { refreshKey++ }
+                )
             }
             AppDestination.STORAGE -> Column(
                 Modifier.fillMaxSize().padding(padding).padding(horizontal = 10.dp, vertical = 5.dp),
