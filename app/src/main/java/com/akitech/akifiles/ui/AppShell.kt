@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -192,10 +193,9 @@ internal fun AppDashboardPage(
             it.document.parentFile?.name.orEmpty().equals("Downloads", true)
     }
     val recent = statistics?.files.orEmpty().sortedByDescending { it.document.lastModified() }.take(5)
-    val destinations = AppDestination.values().filter { it != AppDestination.DASHBOARD }
 
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -260,58 +260,53 @@ internal fun AppDashboardPage(
                 }
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 104.dp),
-                modifier = Modifier.heightIn(max = 520.dp),
-                contentPadding = PaddingValues(bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                items(categories, key = { it.category.name }) { item ->
-                    val folderCount = statistics.files.filter { it.category == item.category }
-                        .mapNotNull { it.document.parentFile?.uri }.distinct().size
-                    val share = if (statistics.scannedBytes > 0L)
-                        item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
-                    Card(Modifier.fillMaxWidth().clickable { onOpenCategory(item.category) },
-                        shape = RoundedCornerShape(16.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(categoryGlyph(item.category.label), style = MaterialTheme.typography.headlineMedium)
-                            Text(item.category.label, style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(dashboardFormatSize(item.bytes), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            Text("${item.fileCount} files · $folderCount folders",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(String.format(Locale.ROOT, "%.1f%% of scan", share),
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            categories.chunked(2).forEach { rowItems ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    rowItems.forEach { item ->
+                        val folderCount = statistics.files.filter { it.category == item.category }
+                            .mapNotNull { it.document.parentFile?.uri }.distinct().size
+                        val share = if (statistics.scannedBytes > 0L)
+                            item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
+                        Card(Modifier.weight(1f).clickable { onOpenCategory(item.category) },
+                            shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(categoryGlyph(item.category.label), style = MaterialTheme.typography.headlineMedium)
+                                Text(item.category.label, style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(dashboardFormatSize(item.bytes), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                Text("${item.fileCount} files · $folderCount folders",
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(String.format(Locale.ROOT, "%.1f%% of scan", share),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
+                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 132.dp),
-            modifier = Modifier.heightIn(max = 240.dp),
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            val quickTiles = listOf(
-                Triple("Downloads", "⇩", AppDestination.STORAGE),
-                Triple("Storage analysis", "◔", AppDestination.STORAGE),
-                Triple("Device intelligence", "▤", AppDestination.ANALYSIS),
-                Triple("Secure vault", "▣", AppDestination.VAULT),
-                Triple("File sharing", "⇧", AppDestination.FILE_SHARE),
-                Triple("Settings", "⚙", AppDestination.SETTINGS)
-            )
-            items(quickTiles, key = { it.first }) { tile ->
-                Card(Modifier.fillMaxWidth().clickable { onNavigate(tile.third) }) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(tile.second, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-                        Text(tile.first, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(if (tile.first == "Downloads") "${downloads.size} scanned files" else "Open workspace",
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val quickTiles = listOf(
+            Triple("Downloads", "⇩", AppDestination.STORAGE),
+            Triple("Storage analysis", "◔", AppDestination.STORAGE),
+            Triple("Device intelligence", "▤", AppDestination.ANALYSIS),
+            Triple("Secure vault", "▣", AppDestination.VAULT),
+            Triple("File sharing", "⇧", AppDestination.FILE_SHARE),
+            Triple("Settings", "⚙", AppDestination.SETTINGS)
+        )
+        quickTiles.chunked(2).forEach { rowItems ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                rowItems.forEach { tile ->
+                    Card(Modifier.weight(1f).clickable { onNavigate(tile.third) }) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(tile.second, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(tile.first, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(if (tile.first == "Downloads") "${downloads.size} scanned files" else "Open workspace",
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
+                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 
