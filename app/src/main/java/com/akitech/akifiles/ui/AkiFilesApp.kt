@@ -82,7 +82,7 @@ private suspend fun <T> captureFailure(block: suspend () -> T): Result<T> =
 fun AkiFilesApp() {
     val context = LocalContext.current
     val storageState = remember { StorageScreenState() }
-    var storageLocations by remember { mutableStateOf(StorageLocationRegistry.discover(context)) }
+    var storageLocations by remember { mutableStateOf(runCatching { StorageLocationRegistry.discover(context) }.getOrDefault(emptyList())) }
     var rootUri by storageState.rootUri
     var statsVisible by rememberSaveable { mutableStateOf(false) }
     var statsLoading by remember { mutableStateOf(false) }
