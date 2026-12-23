@@ -781,6 +781,13 @@ fun AkiFilesApp() {
                     onRefresh = { refreshKey++ },
                     onOpenCategory = { category ->
                         selectedAnalysisCategory = category
+                        rootUri = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }?.rootUri
+                        statsVisible = true
+                        activeDestinationName = AppDestination.STORAGE.name
+                    },
+                    onOpenStorageAnalysis = {
+                        selectedAnalysisCategory = null
+                        rootUri = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }?.rootUri
                         statsVisible = true
                         activeDestinationName = AppDestination.STORAGE.name
                     },
