@@ -1,5 +1,6 @@
 package com.akitech.akifiles.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -209,6 +210,9 @@ internal fun AppDashboardPage(
     )
     var selectedGroup by remember { mutableStateOf<DashboardCategoryGroup?>(null) }
     var selectedExtension by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = selectedGroup != null) {
+        if (selectedExtension != null) selectedExtension = null else selectedGroup = null
+    }
     if (selectedGroup != null) {
         DashboardCategoryExplorer(
             group = selectedGroup!!,
@@ -427,7 +431,7 @@ private fun DashboardCategoryExplorer(
     onOpenWith: (StorageStatisticsFile) -> Unit
 ) {
     val sortedFiles = files.sortedBy { it.document.name.orEmpty().lowercase(Locale.ROOT) }
-    val extensions = sortedFiles.groupBy { it.document.name.orEmpty().substringAfterLast('.', "unknown").lowercase(Locale.ROOT) }
+    val extensions = sortedFiles.groupBy { dashboardTypeKey(it.document.name.orEmpty(), group.id) }
         .toList().sortedByDescending { it.second.size }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -453,7 +457,7 @@ private fun DashboardCategoryExplorer(
                             shape = RoundedCornerShape(16.dp)) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(fileTypeGlyph(sample), style = MaterialTheme.typography.headlineMedium)
-                                Text(if (extension == "unknown") "Unknown type" else extension.uppercase(Locale.ROOT),
+                                Text(dashboardTypeTitle(extension),
                                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text("${entry.second.size} files · ${dashboardFormatSize(entry.second.sumOf { it.sizeBytes })}",
                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -465,10 +469,10 @@ private fun DashboardCategoryExplorer(
             }
         } else {
             TextButton(onClick = { onSelectExtension(null) }) { Text("‹ All ${group.title.lowercase(Locale.ROOT)} types") }
-            Text(if (selectedExtension == "unknown") "Unknown type" else selectedExtension!!.uppercase(Locale.ROOT),
+            Text(dashboardTypeTitle(selectedExtension!!),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             sortedFiles.filter {
-                it.document.name.orEmpty().substringAfterLast('.', "unknown").equals(selectedExtension, true)
+                dashboardTypeKey(it.document.name.orEmpty(), group.id) == selectedExtension
             }.forEach { file ->
                 Card(Modifier.fillMaxWidth().clickable { onOpen(file) }) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -492,6 +496,30 @@ private fun DashboardCategoryExplorer(
             }
         }
     }
+}
+
+private fun dashboardTypeKey(name: String, groupId: String): String {
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    if (groupId == "documents") return when (ext) {
+        "pdf" -> "pdf"
+        "doc", "docx", "odt", "rtf" -> "word"
+        "xls", "xlsx", "ods", "csv" -> "excel"
+        "ppt", "pptx", "odp" -> "powerpoint"
+        "txt", "text", "md", "markdown", "log", "json", "xml", "yaml", "yml" -> "text"
+        else -> "other-documents"
+    }
+    return ext.ifBlank { "unknown" }
+}
+
+private fun dashboardTypeTitle(key: String): String = when (key) {
+    "pdf" -> "PDF"
+    "word" -> "Word documents"
+    "excel" -> "Excel spreadsheets"
+    "powerpoint" -> "PowerPoint"
+    "text" -> "Text & notes"
+    "other-documents" -> "Other documents"
+    "unknown" -> "Unknown type"
+    else -> key.uppercase(Locale.ROOT)
 }
 
 private fun fileTypeGlyph(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
