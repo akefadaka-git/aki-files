@@ -7,6 +7,8 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 
 enum class StorageLocationKind { INTERNAL, REMOVABLE, USB_OR_EXTERNAL, DOCUMENT_PROVIDER }
@@ -221,6 +223,7 @@ object StorageStatisticsScanner {
         var bytes = 0L
         var metadataFailures = 0L
         traversal.files.forEach { entry ->
+            currentCoroutineContext().ensureActive()
             val document = entry.document
             val sizeResult = runCatching { document.length().coerceAtLeast(0L) }
             val nameResult = runCatching { document.name.orEmpty() }
