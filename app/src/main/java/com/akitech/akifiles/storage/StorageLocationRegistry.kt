@@ -23,7 +23,8 @@ data class StorageLocation(
     val totalBytes: Long?,
     val freeBytes: Long?,
     val needsUserGrant: Boolean,
-    val description: String
+    val description: String,
+    val availabilityKnown: Boolean = true
 ) {
     val usedBytes: Long? get() = if (totalBytes != null && freeBytes != null) (totalBytes - freeBytes).coerceAtLeast(0) else null
 }
@@ -123,11 +124,12 @@ object StorageLocationRegistry {
                     kind = StorageLocationKind.USB_OR_EXTERNAL,
                     rootUri = null,
                     root = null,
-                    mounted = true,
+                    mounted = false,
                     totalBytes = null,
                     freeBytes = null,
                     needsUserGrant = true,
-                    description = "Android could not inspect this volume. Reconnect it or select its root with the Android storage picker."
+                    description = "Android could not inspect this volume. Reconnect it or select its root with the Android storage picker.",
+                    availabilityKnown = false
                 ))
             }
         }
@@ -152,6 +154,7 @@ object StorageLocationRegistry {
                         rootUri = uri,
                         root = document.takeIf { exists && canRead },
                         mounted = exists,
+                        availabilityKnown = exists,
                         totalBytes = null,
                         freeBytes = null,
                         needsUserGrant = !canRead,
@@ -169,11 +172,12 @@ object StorageLocationRegistry {
                         kind = StorageLocationKind.DOCUMENT_PROVIDER,
                         rootUri = uri,
                         root = null,
-                        mounted = true,
+                        mounted = false,
                         totalBytes = null,
                         freeBytes = null,
                         needsUserGrant = true,
-                        description = "The saved document provider could not be read. Reconnect this location with the Android storage picker."
+                        description = "The saved document provider could not be read. Reconnect this location with the Android storage picker.",
+                        availabilityKnown = false
                     ))
                 }
             }
