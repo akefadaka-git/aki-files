@@ -1443,6 +1443,8 @@ private fun StorageStatisticsPanel(
     onOpenLocation: (StorageLocation) -> Unit,
     onOpenCategory: (StorageCategory) -> Unit
 ) {
+    val context = LocalContext.current
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹ Back") }
