@@ -761,7 +761,11 @@ fun AkiFilesApp() {
                         locations = storageLocations,
                         onOpen = { location ->
                             if (location.root != null && !location.needsUserGrant) rootUri = location.rootUri
-                            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                            else if (location.kind != StorageLocationKind.INTERNAL &&
+                                (location.root == null || location.needsUserGrant)) {
+                                errorMessage = "Choose the root of " + location.name + " using Android's storage picker."
+                                folderPicker.launch(null)
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
                                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
                                 runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
                                     runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
