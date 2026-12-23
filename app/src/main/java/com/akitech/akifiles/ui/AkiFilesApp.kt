@@ -778,7 +778,13 @@ fun AkiFilesApp() {
                     locations = storageLocations,
                     statistics = storageStats,
                     loading = dashboardLoading,
-                    onRefresh = { refreshKey++ }
+                    onRefresh = { refreshKey++ },
+                    onOpenCategory = { category ->
+                        selectedAnalysisCategory = category
+                        statsVisible = true
+                        activeDestinationName = AppDestination.STORAGE.name
+                    },
+                    onOpenRecentFile = { file -> openDocument(context, file.document) }
                 )
             }
             AppDestination.STORAGE -> Column(
