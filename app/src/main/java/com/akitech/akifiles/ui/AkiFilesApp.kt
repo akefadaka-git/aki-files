@@ -131,7 +131,7 @@ fun AkiFilesApp() {
         mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
             .getBoolean("welcome_completed", false))
     }
-    var activeDestinationName by rememberSaveable { mutableStateOf(AppDestination.STORAGE.name) }
+    var activeDestinationName by rememberSaveable { mutableStateOf(initialAppDestination().name) }
     var viewMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
