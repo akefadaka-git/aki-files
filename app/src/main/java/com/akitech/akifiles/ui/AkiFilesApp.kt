@@ -95,6 +95,7 @@ fun AkiFilesApp() {
     var globalDiscoveryVisible by rememberSaveable { mutableStateOf(false) }
     var globalLoading by remember { mutableStateOf(false) }
     var globalFiles by remember { mutableStateOf(emptyList<DiscoveredFile>()) }
+    var globalPartialReasons by remember { mutableStateOf(emptyList<String>()) }
     val allFilesAccessGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
     var refreshKey by remember { mutableIntStateOf(0) }
     val allFilesAccessSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -130,7 +131,7 @@ fun AkiFilesApp() {
         mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
             .getBoolean("welcome_completed", false))
     }
-    var activeDestinationName by rememberSaveable { mutableStateOf(AppDestination.DASHBOARD.name) }
+    var activeDestinationName by rememberSaveable { mutableStateOf(AppDestination.STORAGE.name) }
     var viewMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
@@ -176,7 +177,7 @@ fun AkiFilesApp() {
         hasParentFolder = inStorage && parents.isNotEmpty(),
         storageRootOpen = inStorage && rootUri != null
     )
-    BackHandler(enabled = welcomeCompleted && (backAction != BackNavigationAction.EXIT_APP || activeDestination != AppDestination.DASHBOARD)) {
+    BackHandler(enabled = welcomeCompleted && (backAction != BackNavigationAction.EXIT_APP || activeDestination != AppDestination.STORAGE)) {
         when (backAction) {
             BackNavigationAction.DISMISS_OVERLAY -> when {
                 destinationBrowserVisible -> destinationBrowserVisible = false
@@ -213,8 +214,8 @@ fun AkiFilesApp() {
                 selectedUris.clear()
             }
             BackNavigationAction.EXIT_APP -> {
-                if (activeDestination != AppDestination.DASHBOARD) {
-                    activeDestinationName = AppDestination.DASHBOARD.name
+                if (activeDestination != AppDestination.STORAGE) {
+                    activeDestinationName = AppDestination.STORAGE.name
                 }
             }
         }
@@ -344,9 +345,11 @@ fun AkiFilesApp() {
                 ?: root?.name ?: "Selected storage"
             if (root != null) {
                 statsLoading = true
-                storageStats = withContext(Dispatchers.IO) { runCatching { StorageStatisticsScanner.scan(root) } }
-                    .getOrNull()
-                statsLoading = false
+                try {
+                    storageStats = withContext(Dispatchers.IO) { StorageStatisticsScanner.scan(root) }
+                } finally {
+                    statsLoading = false
+                }
             } else {
                 storageStats = null
                 statsLoading = false
@@ -358,9 +361,13 @@ fun AkiFilesApp() {
     LaunchedEffect(globalDiscoveryVisible, storageLocations, refreshKey) {
         if (globalDiscoveryVisible) {
             globalLoading = true
-            val result = withContext(Dispatchers.IO) { runCatching { GlobalFileDiscovery.scan(storageLocations) } }
-            globalFiles = result.getOrNull()?.files.orEmpty()
-            globalLoading = false
+            try {
+                val result = withContext(Dispatchers.IO) { GlobalFileDiscovery.scan(storageLocations) }
+                globalFiles = result.files
+                globalPartialReasons = result.partialReasons
+            } finally {
+                globalLoading = false
+            }
         }
     }
 
@@ -721,6 +728,7 @@ fun AkiFilesApp() {
                 GlobalDiscoveryPanel(
                     files = globalFiles,
                     loading = globalLoading,
+                    partialReasons = globalPartialReasons,
                     selectedUris = selectedUris,
                     onToggleSelection = { uri -> if (uri in selectedUris) selectedUris.remove(uri) else selectedUris.add(uri) },
                     onBack = { globalDiscoveryVisible = false; selectedUris.clear() },
@@ -1199,6 +1207,7 @@ private fun WelcomePanel(onChoose: () -> Unit) {
 private fun GlobalDiscoveryPanel(
     files: List<DiscoveredFile>,
     loading: Boolean,
+    partialReasons: List<String>,
     selectedUris: List<Uri>,
     onToggleSelection: (Uri) -> Unit,
     onBack: () -> Unit,
@@ -1239,6 +1248,9 @@ private fun GlobalDiscoveryPanel(
             TextButton(onClick = onRefresh) { Text("Scan again") }
         }
         Text("Search spans every indexed location that AKI FILES can currently access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (partialReasons.isNotEmpty()) {
+            Text("Partial scan: " + partialReasons.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search all storage locations") })
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("ALL" to "All", "RECENT" to "Recent", "LARGE" to "Large", "DUPLICATES" to "Potential duplicates", "OLD" to "Older than 1 year").forEach { (key, label) ->
