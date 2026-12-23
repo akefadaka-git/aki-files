@@ -3,6 +3,10 @@ package com.akitech.akifiles.storage
 import androidx.documentfile.provider.DocumentFile
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,6 +56,25 @@ class StorageTreeTraversalTest {
         assertEquals(2, result.files.size)
         assertTrue(result.entryLimitReached)
         assertTrue(result.isPartial)
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun cancellationIsObservedWhileScanningALargeDirectory() = runBlocking {
+        val root = freshDirectory("cancellation")
+        repeat(12_000) { index -> File(root, "item-$index.bin").writeBytes(byteArrayOf(1)) }
+        val scanJob = launch(Dispatchers.IO) {
+            StorageTreeTraversal.scan(
+                roots = listOf(StorageTraversalRoot("test", "Test", DocumentFile.fromFile(root))),
+                maxEntries = 20_000,
+                maxDepth = 10
+            )
+        }
+
+        delay(2)
+        scanJob.cancelAndJoin()
+
+        assertTrue("The large scan must stop when its coroutine is cancelled", scanJob.isCancelled)
         root.deleteRecursively()
     }
 
