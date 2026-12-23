@@ -41,6 +41,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -284,6 +285,7 @@ internal fun AppDashboardPage(
                     val chartColors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary,
                         MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.error,
                         MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.secondaryContainer)
+                    val chartHole = MaterialTheme.colorScheme.surface
                     Canvas(Modifier.size(142.dp)) {
                         var angle = -90f
                         val sum = categories.sumOf { it.bytes }.coerceAtLeast(1L).toFloat()
@@ -292,7 +294,7 @@ internal fun AppDashboardPage(
                             drawArc(chartColors[index % chartColors.size], angle, sweep, true)
                             angle += sweep
                         }
-                        drawCircle(MaterialTheme.colorScheme.surface, radius = size.minDimension * 0.25f)
+                        drawCircle(chartHole, radius = size.minDimension * 0.25f)
                     }
                     Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text("Storage by file type", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
