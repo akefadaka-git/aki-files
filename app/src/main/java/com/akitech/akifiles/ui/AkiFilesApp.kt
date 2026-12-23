@@ -10,9 +10,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -92,6 +94,7 @@ fun AkiFilesApp() {
     var statsLoading by remember { mutableStateOf(false) }
     var storageStats by remember { mutableStateOf<StorageStatistics?>(null) }
     var statsLocationName by remember { mutableStateOf("Internal shared storage") }
+    var selectedAnalysisCategory by remember { mutableStateOf<StorageCategory?>(null) }
     var globalDiscoveryVisible by rememberSaveable { mutableStateOf(false) }
     var globalLoading by remember { mutableStateOf(false) }
     var globalFiles by remember { mutableStateOf(emptyList<DiscoveredFile>()) }
@@ -212,7 +215,7 @@ fun AkiFilesApp() {
                 globalDiscoveryVisible = false
                 selectedUris.clear()
             }
-            BackNavigationAction.EXIT_STATISTICS -> statsVisible = false
+            BackNavigationAction.EXIT_STATISTICS -> { if (selectedAnalysisCategory != null) selectedAnalysisCategory = null else statsVisible = false }
             BackNavigationAction.NAVIGATE_UP -> {
                 currentDocument = parents.last()
                 parents = parents.dropLast(1)
@@ -654,6 +657,7 @@ fun AkiFilesApp() {
             activeDestinationName = destination.name
             selectedUris.clear()
             globalDiscoveryVisible = false
+            selectedAnalysisCategory = null
             statsVisible = false
         },
         storageHeader = if (inStorage && rootUri != null && !statsVisible && !globalDiscoveryVisible) {
@@ -767,13 +771,22 @@ fun AkiFilesApp() {
                 )
             } else if (rootUri == null) {
                 if (statsVisible) {
-                    StorageStatisticsPanel(
+                    if (selectedAnalysisCategory != null && storageStats != null) {
+                        StorageCategoryFilesPanel(
+                            locationName = statsLocationName,
+                            category = selectedAnalysisCategory!!,
+                            files = storageStats!!.files,
+                            onBack = { selectedAnalysisCategory = null },
+                            onOpen = { openDocument(context, it) }
+                        )
+                    } else StorageStatisticsPanel(
                         locationName = statsLocationName,
                         locations = storageLocations,
                         statistics = storageStats,
                         loading = statsLoading,
-                        onBack = { statsVisible = false },
+                        onBack = { if (selectedAnalysisCategory != null) selectedAnalysisCategory = null else statsVisible = false },
                         onRefresh = { locationRefreshKey++; refreshKey++ },
+                        onOpenCategory = { selectedAnalysisCategory = it },
                         onOpenLocation = { location ->
                             if (location.root != null && !location.needsUserGrant) {
                                 rootUri = location.rootUri
@@ -811,6 +824,7 @@ fun AkiFilesApp() {
                         },
                         onAnalyze = { location ->
                             statsLocationName = location.name
+                            selectedAnalysisCategory = null
                             rootUri = location.rootUri
                             statsVisible = true
                         },
@@ -829,13 +843,22 @@ fun AkiFilesApp() {
                     )
                 }
             } else if (statsVisible) {
-                StorageStatisticsPanel(
+                if (selectedAnalysisCategory != null && storageStats != null) {
+                    StorageCategoryFilesPanel(
+                        locationName = statsLocationName,
+                        category = selectedAnalysisCategory!!,
+                        files = storageStats!!.files,
+                        onBack = { selectedAnalysisCategory = null },
+                        onOpen = { openDocument(context, it) }
+                    )
+                } else StorageStatisticsPanel(
                     locationName = statsLocationName,
                     locations = storageLocations,
                     statistics = storageStats,
                     loading = statsLoading,
-                    onBack = { statsVisible = false },
+                    onBack = { if (selectedAnalysisCategory != null) selectedAnalysisCategory = null else statsVisible = false },
                     onRefresh = { refreshKey++ },
+                    onOpenCategory = { selectedAnalysisCategory = it },
                     onOpenLocation = { location ->
                         if (location.root != null && !location.needsUserGrant) {
                             rootUri = location.rootUri
@@ -1417,9 +1440,10 @@ private fun StorageStatisticsPanel(
     loading: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenLocation: (StorageLocation) -> Unit
+    onOpenLocation: (StorageLocation) -> Unit,
+    onOpenCategory: (StorageCategory) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹ Back") }
             Column(Modifier.weight(1f)) {
@@ -1476,20 +1500,38 @@ private fun StorageStatisticsPanel(
                 }
             }
             Text("FILE TYPE BREAKDOWN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(statistics.categories.filter { it.fileCount > 0 }, key = { it.category.name }) { item ->
-                    val percent = if (statistics.scannedBytes > 0L) item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(item.category.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                Text(item.fileCount.toString() + " files", style = MaterialTheme.typography.bodySmall)
-                            }
-                            LinearProgressIndicator(progress = { (percent / 100.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                            Text(formatSize(item.bytes) + " · " + String.format(Locale.ROOT, "%.1f%%", percent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("FILE TYPE BREAKDOWN · LARGEST FIRST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            statistics.categories.filter { it.fileCount > 0 }.sortedByDescending { it.bytes }.forEach { item ->
+                val percent = if (statistics.scannedBytes > 0L) item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
+                Card(Modifier.fillMaxWidth().clickable { onOpenCategory(item.category) }) {
+                    Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(item.category.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Text(item.fileCount.toString() + " files", style = MaterialTheme.typography.bodySmall)
+                            Text("  ›", color = MaterialTheme.colorScheme.primary)
                         }
+                        LinearProgressIndicator(progress = { (percent / 100.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        Text(formatSize(item.bytes) + " · " + String.format(Locale.ROOT, "%.1f%%", percent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatMetric("File types", statistics.categories.count { it.fileCount > 0 }.toString(), Modifier.weight(1f))
+                StatMetric("Unreadable items", statistics.inaccessibleItems.toString(), Modifier.weight(1f))
+                StatMetric("Coverage", if (statistics.truncated) "Partial" else "Complete", Modifier.weight(1f))
+            }
+            Text("LARGEST FILES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            statistics.files.sortedByDescending { it.sizeBytes }.take(10).forEach { item ->
+                Row(Modifier.fillMaxWidth().clickable { openDocument(context, item.document) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                        Text(item.category.label + " · " + (item.document.parentFile?.name ?: locationName),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(formatSize(item.sizeBytes), style = MaterialTheme.typography.labelMedium)
+                }
+                Divider()
             }
             if (statistics.inaccessibleFolders > 0 || statistics.truncated) {
                 Text("Scan limitations: ${statistics.inaccessibleFolders} inaccessible folder(s)" + if (statistics.truncated) "; scan stopped at the safety limit." else ".",
