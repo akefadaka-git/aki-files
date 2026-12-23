@@ -21,6 +21,22 @@ class StorageLocationRegistryTest {
         assertTrue("The internal volume must be represented even if Android requires access approval", internal.rootUri != null)
     }
 
+    @Test fun api28And29VolumesWithoutDirectoryAreRepresentedAsSafGrantPlaceholders() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) return
+        val manager = context.getSystemService(android.content.Context.STORAGE_SERVICE) as android.os.storage.StorageManager
+        val locations = StorageLocationRegistry.discover(context)
+
+        manager.storageVolumes.filterNot { it.isPrimary }.forEachIndexed { index, volume ->
+            val identity = volume.uuid?.takeIf { it.isNotBlank() } ?: "slot-$index"
+            val placeholder = locations.firstOrNull { it.id == "volume-unresolved:$identity" }
+            assertNotNull("API 28-29 secondary volumes must be represented without inventing a filesystem path", placeholder)
+            assertTrue(placeholder!!.needsUserGrant)
+            assertTrue(placeholder.root == null)
+            assertTrue(placeholder.rootUri == null)
+        }
+    }
+
     @Test fun registryDoesNotDuplicateStorageLocationIds() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val locations = StorageLocationRegistry.discover(context)
