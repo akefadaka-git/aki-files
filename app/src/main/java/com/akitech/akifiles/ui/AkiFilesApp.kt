@@ -1476,7 +1476,7 @@ private fun StorageStatisticsPanel(
             }
         }
         if (loading) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else if (statistics == null) {
             EmptyState("Statistics unavailable", "This location needs permission or could not be scanned.", "Refresh", onRefresh)
         } else {
@@ -1499,7 +1499,6 @@ private fun StorageStatisticsPanel(
                     }
                 }
             }
-            Text("FILE TYPE BREAKDOWN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             Text("FILE TYPE BREAKDOWN · LARGEST FIRST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             statistics.categories.filter { it.fileCount > 0 }.sortedByDescending { it.bytes }.forEach { item ->
                 val percent = if (statistics.scannedBytes > 0L) item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
