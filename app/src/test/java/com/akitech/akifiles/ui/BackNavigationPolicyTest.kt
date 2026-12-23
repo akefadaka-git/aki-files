@@ -4,6 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BackNavigationPolicyTest {
+    @Test fun storageHomeIsTheInitialDestination() {
+        assertEquals(AppDestination.STORAGE, initialAppDestination())
+    }
+
     private fun action(
         overlay: Boolean = false,
         selection: Boolean = false,
