@@ -77,6 +77,16 @@ Expose controls only when the current format, decoder, device, and permission st
 
 No feature should silently download codecs, scan private storage beyond the user's grants, upload media, or degrade playback to enable analytics.
 
+## Vault and application settings
+
+The Vault remains an isolated private workspace. The current implementation uses app-private no-backup storage, authenticated AES-GCM item encryption, versioned authentication-bound Android Keystore keys, fail-closed key handling, and authenticated legacy migration. The media core excludes PRIVATE_VAULT sources from public indexes and persistent queues by default.
+
+The current branch adds immediate session locking when AKI FILES leaves the foreground, a persisted 5 / 15 / 30-second in-foreground timeout, an explicit Lock now action, and Android secure-window protection while the Vault destination is active. These controls do not replace Keystore authorization.
+
+The advanced Vault roadmap is maintained in docs/VAULT_SECURITY_ROADMAP.md. It covers encrypted metadata and smart collections, folder and bulk import, crash-safe transactions, Vault health and integrity diagnostics, private media viewing, explicit encrypted sharing, recovery design and cryptographic erasure. Important release blockers remain: export currently uses a temporary plaintext staging file that requires crash-cleanup hardening, and no user-controlled recovery-key workflow exists. File deletion is not claimed to physically erase flash storage.
+
+Settings must remain capability- and security-aware. Media controls appear only when the active runtime supports them; Vault lock, screenshot protection and private-data isolation cannot be disabled by ordinary playback preferences.
+
 ## IROKA integration boundary
 
 IROKA may provide optional contextual assistance such as explaining metadata, local media organization suggestions, and future transcription/subtitle/image understanding where an authorized implementation exists. All AI actions require explicit user initiation and consent, disclose whether processing is local or remote, and must pass through the existing governed gateway. At this baseline there is no authoritative IROKA endpoint/transport/authentication contract; therefore cloud features remain unavailable until that contract is supplied and validated. Core playback never depends on AI.
