@@ -111,6 +111,37 @@ class Media3PlaybackSessionTest {
     }
 
     @Test
+    fun privateVaultTitleIsRedactedBeforeItReachesTheSharedSession() {
+        val player = FakeMedia3PlayerPort()
+        val session = session(player)
+        session.prepare(source().copy(
+            displayName = "confidential-recording.mp3",
+            scope = MediaSourceScope.PRIVATE_VAULT
+        ))
+        assertEquals("Private media", player.capturedTitle)
+        session.close()
+    }
+
+    @Test
+    fun closingControllerBackedSessionDetachesWithoutReleasingServicePlayer() {
+        val player = FakeMedia3PlayerPort()
+        val session = Media3PlaybackSession(
+            player,
+            assertMainThread = {},
+            releasePlayerOnClose = false
+        )
+        var notifications = 0
+        session.setListener { notifications++ }
+        session.close()
+        session.close()
+        player.emitState(Player.STATE_READY)
+        assertEquals(0, player.releaseCalls)
+        assertEquals(0, player.listenerCount)
+        assertEquals(1, notifications)
+        assertThrows(IllegalStateException::class.java) { session.snapshot() }
+    }
+
+    @Test
     fun closeReleasesPlayerOnceRemovesListenerAndRejectsFurtherUse() {
         val player = FakeMedia3PlayerPort()
         val session = session(player)
