@@ -108,6 +108,7 @@ fun MediaPlayerDialog(
     var connectionError by remember { mutableStateOf<String?>(null) }
     var playbackError by remember(document.uri) { mutableStateOf<String?>(null) }
     var currentTrackName by remember(document.uri) { mutableStateOf(document.name ?: if (isVideo) "Video" else "Audio track") }
+    var localQueueNames by remember(document.uri) { mutableStateOf(emptyList<String>()) }
     var isPlaying by remember { mutableStateOf(false) }
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
@@ -176,6 +177,8 @@ fun MediaPlayerDialog(
     }
 
     DisposableEffect(context) {
+        // Remove legacy URI-keyed resume records written by earlier versions.
+        context.getSharedPreferences("aki_media_resume", Context.MODE_PRIVATE).edit().clear().apply()
         val serviceIntent = Intent(context, MusicPlaybackService::class.java)
         val future = try {
             context.startService(serviceIntent)
@@ -213,24 +216,31 @@ fun MediaPlayerDialog(
                 }.getOrNull()
                 siblings?.takeIf { files -> files.any { it.uri == document.uri } } ?: listOf(document)
             }
-            val mediaItems = queue.map { item ->
+            // Session-facing metadata is deliberately generic. Original filenames remain
+            // inside this local UI only and are never published to lock-screen/system surfaces.
+            localQueueNames = queue.map { it.name ?: if (isVideo) "Video" else "Audio track" }
+            val mediaItems = queue.mapIndexed { index, item ->
                 val metadata = MediaMetadata.Builder()
-                    .setTitle(item.name ?: if (isVideo) "Video" else "Audio track")
+                    .setTitle("Media")
+                    .setDisplayTitle("Media")
                     .setArtist("AKI FILES")
                     .build()
-                MediaItem.Builder().setUri(item.uri).setMediaMetadata(metadata).build()
+                MediaItem.Builder()
+                    .setMediaId("aki-session-item-" + index)
+                    .setUri(item.uri)
+                    .setMediaMetadata(metadata)
+                    .build()
             }
             val startIndex = queue.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
-            val resumePosition = context.getSharedPreferences("aki_media_resume", Context.MODE_PRIVATE)
-                .getLong(document.uri.toString(), 0L)
-            player.setMediaItems(mediaItems, startIndex, resumePosition.coerceAtLeast(0L))
+            // Do not persist source URIs or resume keys for media sessions.
+            player.setMediaItems(mediaItems, startIndex, 0L)
             player.prepare()
             player.play()
         } else if (player.playbackState == Player.STATE_IDLE) {
             player.prepare()
             player.play()
         }
-        currentTrackName = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: currentTrackName
+        currentTrackName = localQueueNames.getOrNull(player.currentMediaItemIndex) ?: (document.name ?: "Media")
         repeatEnabled = player.repeatMode == Player.REPEAT_MODE_ONE
         shuffleEnabled = player.shuffleModeEnabled
     }
@@ -270,7 +280,7 @@ fun MediaPlayerDialog(
                 duration = player.duration.coerceAtLeast(0L)
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                currentTrackName = mediaItem?.mediaMetadata?.title?.toString() ?: currentTrackName
+                currentTrackName = localQueueNames.getOrNull(player.currentMediaItemIndex) ?: "Media"
             }
             override fun onRepeatModeChanged(repeatMode: Int) {
                 repeatEnabled = repeatMode == Player.REPEAT_MODE_ONE
@@ -295,12 +305,7 @@ fun MediaPlayerDialog(
             if (player != null && !seeking) {
                 position = player.currentPosition.coerceAtLeast(0L)
                 duration = player.duration.coerceAtLeast(0L)
-                val uri = player.currentMediaItem?.localConfiguration?.uri
-                if (uri != null && player.duration > 0L) {
-                    val savedPosition = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
-                    context.getSharedPreferences("aki_media_resume", Context.MODE_PRIVATE)
-                        .edit().putLong(uri.toString(), savedPosition).apply()
-                }
+                // Session progress remains in memory; source URI identifiers are not written to disk.
             }
             delay(1000)
         }

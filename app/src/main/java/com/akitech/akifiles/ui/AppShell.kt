@@ -290,6 +290,23 @@ internal fun AppDashboardPage(
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (loading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (statistics != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DashboardSnapshotMetric("FILES", statistics.scannedFiles.toString(), Modifier.weight(1f))
+                DashboardSnapshotMetric("FOLDERS", statistics.scannedFolders.toString(), Modifier.weight(1f))
+                DashboardSnapshotMetric("SCANNED", dashboardFormatSize(statistics.scannedBytes), Modifier.weight(1f))
+            }
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Analysis workbench", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text("Switch between device health, all accessible storage, the open folder and individual file details.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.TextButton(onClick = { onNavigate(AppDestination.ANALYSIS) }) {
+                        Text("Open analysis scopes")
+                    }
+                }
+            }
+        }
         if (statistics != null && categories.isNotEmpty()) {
             Card(shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -379,7 +396,7 @@ internal fun AppDashboardPage(
         val quickTiles = listOf(
             Triple("Downloads", "⇩", AppDestination.STORAGE),
             Triple("Storage analysis", "◔", AppDestination.STORAGE),
-            Triple("Device intelligence", "▤", AppDestination.ANALYSIS),
+            Triple("Analysis workbench", "▤", AppDestination.ANALYSIS),
             Triple("Secure vault", "▣", AppDestination.VAULT),
             Triple("File sharing", "⇧", AppDestination.FILE_SHARE),
             Triple("Settings", "⚙", AppDestination.SETTINGS)
@@ -393,7 +410,7 @@ internal fun AppDashboardPage(
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(tile.second, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                             Text(tile.first, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(if (tile.first == "Downloads") "${downloads.size} scanned files" else "Open workspace",
+                            Text(if (tile.first == "Downloads") "${downloads.size} scanned files" else if (tile.first == "Analysis workbench") "Device · storage · folder · file" else "Open workspace",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -423,6 +440,17 @@ internal fun AppDashboardPage(
         if (statistics?.truncated == true) Text("The scan reached its safety limit. Some files may not be included.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
         Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun DashboardSnapshotMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier, shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

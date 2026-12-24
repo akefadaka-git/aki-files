@@ -978,27 +978,21 @@ fun AkiFilesApp() {
                         TextButton(onClick = { pendingMove = false; destinationBrowserVisible = true }) { Text("Copy") }
                         TextButton(onClick = { pendingMove = true; destinationBrowserVisible = true }) { Text("Move") }
                         TextButton(
-                            enabled = selected.isNotEmpty() && selected.none { it.isDirectory },
+                            enabled = selected.isNotEmpty(),
                             onClick = {
                                 if (!vaultUnlocked) {
-                                    vaultError = "Unlock Secure Folder before moving files into it."
+                                    vaultError = "Unlock Secure Folder before moving files or folders into it."
                                 } else {
                                     val sources = (entries + globalFiles.map { it.document }).distinctBy { it.uri }.filter { it.uri in selectedUris }
                                     scope.launch {
                                         var moved = 0
+                                        var originalsRetained = 0
                                         var failures = 0
                                         sources.forEach { source ->
-                                            val imported = withContext(Dispatchers.IO) {
-                                                runCatching {
-                                                    val input = context.contentResolver.openInputStream(source.uri)
-                                                        ?: error("Could not read " + (source.name ?: "selected file"))
-                                                    VaultStorage(context).import(input).getOrThrow()
-                                                }
-                                            }
-                                            if (imported.isSuccess) {
-                                                val deletion = DocumentOperations.delete(source)
-                                                if (deletion.isSuccess) moved++ else failures++
-                                            } else failures++
+                                            val imported = importDocumentToVault(context, source)
+                                            imported.onSuccess { originalsDeleted ->
+                                                if (originalsDeleted) moved++ else originalsRetained++
+                                            }.onFailure { failures++ }
                                         }
                                         selectedUris.clear()
                                         refreshKey++
@@ -1009,7 +1003,8 @@ fun AkiFilesApp() {
                                             .onFailure { vaultError = it.message ?: "The Secure Folder could not be refreshed." }
                                         android.widget.Toast.makeText(
                                             context,
-                                            moved.toString() + " file(s) moved into Secure Folder; " + failures.toString() + " item(s) need attention.",
+                                            moved.toString() + " item(s) moved; " + originalsRetained.toString() +
+                                                " encrypted copy/copies created but source(s) remain; " + failures.toString() + " import(s) failed.",
                                             android.widget.Toast.LENGTH_LONG
                                         ).show()
                                     }
@@ -1059,27 +1054,18 @@ fun AkiFilesApp() {
                                     "Open with" -> openWithDocument(context, document)
                                     "Add to Vault" -> {
                                         if (!vaultUnlocked) {
-                                            vaultError = "Unlock Secure Folder before moving files into it."
-                                        } else if (document.isDirectory) {
-                                            vaultError = "Add folders to Vault is not supported yet."
+                                            vaultError = "Unlock Secure Folder before moving files or folders into it."
                                         } else {
                                             scope.launch {
-                                                val imported = withContext(Dispatchers.IO) {
-                                                    runCatching {
-                                                        val input = context.contentResolver.openInputStream(document.uri)
-                                                            ?: error("Could not read " + (document.name ?: "selected file"))
-                                                        input.use { VaultStorage(context).import(it).getOrThrow() }
-                                                    }
-                                                }
-                                                if (imported.isSuccess) {
-                                                    val deletion = DocumentOperations.delete(document)
-                                                    if (deletion.isSuccess) {
+                                                val imported = importDocumentToVault(context, document)
+                                                imported.onSuccess { originalsDeleted ->
+                                                    if (originalsDeleted) {
                                                         android.widget.Toast.makeText(context, "Item moved into Secure Folder.", android.widget.Toast.LENGTH_LONG).show()
                                                     } else {
-                                                        vaultError = "The item was imported, but the original could not be deleted. Both copies were retained."
+                                                        vaultError = "The encrypted copy was created, but the source could not be fully deleted. The original remains accessible."
                                                     }
-                                                } else {
-                                                    vaultError = imported.exceptionOrNull()?.message ?: "Vault import failed."
+                                                }.onFailure {
+                                                    vaultError = it.message ?: "Vault import failed; the source was retained."
                                                 }
                                                 refreshKey++
                                             }
@@ -1177,7 +1163,22 @@ fun AkiFilesApp() {
                 migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (migrationBusy) CircularProgressIndicator()
             }
-            AppDestination.ANALYSIS -> DeviceIntelligencePage(padding)
+            AppDestination.ANALYSIS -> AnalysisWorkspacePage(
+                contentPadding = padding,
+                locations = storageLocations,
+                currentFolder = currentDocument,
+                onOpenFile = { file ->
+                    when (FileOpenRouter.resolve(file.type, file.name).viewer) {
+                        BuiltInViewer.TEXT -> textViewer = file
+                        BuiltInViewer.PDF -> pdfViewer = file
+                        BuiltInViewer.AUDIO -> { mediaViewer = file; mediaIsVideo = false }
+                        BuiltInViewer.VIDEO -> { mediaViewer = file; mediaIsVideo = true }
+                        BuiltInViewer.IMAGE -> { gallery = listOf(file); galleryIndex = 0 }
+                        else -> openWithDocument(context, file)
+                    }
+                },
+                onOpenStorage = { activeDestinationName = AppDestination.STORAGE.name }
+            )
             AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
             AppDestination.SETTINGS -> SettingsPage(viewMode, itemScale, sortMode, groupMode, filterMode, allFilesAccessGranted,
                 { viewMode = it }, { itemScale = it }, { sortMode = it }, { groupMode = it }, { filterMode = it },
@@ -1194,6 +1195,75 @@ fun AkiFilesApp() {
     pdfViewer?.let { PdfReaderDialog(document = it, onDismiss = { pdfViewer = null }) }
     mediaViewer?.let { MediaPlayerDialog(document = it, isVideo = mediaIsVideo, onDismiss = { mediaViewer = null }) }
     if (gallery.isNotEmpty()) ImageViewerDialog(images = gallery, startIndex = galleryIndex, onDismiss = { gallery = emptyList() })
+}
+
+private suspend fun importDocumentToVault(
+    context: android.content.Context,
+    document: DocumentFile
+): Result<Boolean> = withContext(Dispatchers.IO) {
+    runCatching {
+        val vault = VaultStorage(context)
+        if (!document.isDirectory) {
+            val input = context.contentResolver.openInputStream(document.uri)
+                ?: error("Could not read " + (document.name ?: "selected file"))
+            input.use { vault.import(it).getOrThrow() }
+        } else {
+            val input = java.io.PipedInputStream(64 * 1024)
+            val output = java.io.PipedOutputStream(input)
+            val writerFailure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+            val writer = Thread({
+                try {
+                    java.util.zip.ZipOutputStream(output).use { zip ->
+                        var count = 0
+                        fun add(node: DocumentFile, parent: String, depth: Int) {
+                            require(depth <= 40) { "The folder exceeds the safe nesting depth." }
+                            count++
+                            require(count <= 150_000) { "The folder contains too many entries for one Vault import." }
+                            val name = (node.name ?: "unnamed").replace('/', '_').replace('\\', '_')
+                            val entryName = parent + name + if (node.isDirectory) "/" else ""
+                            if (node.isDirectory) {
+                                zip.putNextEntry(java.util.zip.ZipEntry(entryName))
+                                zip.closeEntry()
+                                node.listFiles().forEach { child -> add(child, entryName, depth + 1) }
+                            } else {
+                                zip.putNextEntry(java.util.zip.ZipEntry(entryName))
+                                val source = context.contentResolver.openInputStream(node.uri)
+                                    ?: error("Could not read a file while archiving the selected folder.")
+                                source.use { it.copyTo(zip) }
+                                zip.closeEntry()
+                            }
+                        }
+                        add(document, "", 0)
+                    }
+                } catch (failure: Throwable) {
+                    writerFailure.set(failure)
+                    runCatching { output.close() }
+                }
+            }, "aki-vault-folder-import").apply { isDaemon = true }
+            writer.start()
+            var importedId: String? = null
+            try {
+                importedId = vault.import(input).getOrThrow()
+            } finally {
+                runCatching { input.close() }
+                writer.join()
+            }
+            writerFailure.get()?.let { failure ->
+                importedId?.let { runCatching { vault.delete(it) } }
+                throw java.io.IOException("Folder archive failed; the original folder was retained.", failure)
+            }
+            check(importedId != null) { "The encrypted folder archive was not committed." }
+        }
+        fun deleteTree(node: DocumentFile): Boolean {
+            if (node.isDirectory) {
+                val children = runCatching { node.listFiles().toList() }.getOrElse { return false }
+                val childrenDeleted = children.map { deleteTree(it) }.all { it }
+                if (!childrenDeleted) return false
+            }
+            return runCatching { node.delete() }.getOrDefault(false)
+        }
+        deleteTree(document)
+    }
 }
 
 @Composable
@@ -1227,7 +1297,7 @@ private fun FileContextMenu(
             DropdownMenuItem(text = { Text("Rename") }, onClick = { perform("Rename") })
             DropdownMenuItem(text = { Text("Delete") }, onClick = { perform("Delete") })
             DropdownMenuItem(text = { Text("Details") }, onClick = { perform("Details") })
-            DropdownMenuItem(text = { Text("Add to Vault") }, enabled = !document.isDirectory, onClick = { perform("Add to Vault") })
+            DropdownMenuItem(text = { Text("Add to Vault") }, enabled = true, onClick = { perform("Add to Vault") })
             Divider()
             DropdownMenuItem(text = { Text("Compress — coming soon") }, enabled = false, onClick = {})
             DropdownMenuItem(text = { Text("Extract — coming soon") }, enabled = false, onClick = {})
