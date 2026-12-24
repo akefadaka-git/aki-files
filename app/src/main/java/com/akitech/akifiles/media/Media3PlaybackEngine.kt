@@ -39,7 +39,7 @@ internal interface Media3PlayerPort {
     val playerError: PlaybackException?
     fun addListener(listener: Player.Listener)
     fun removeListener(listener: Player.Listener)
-    fun setMediaItem(item: MediaItem)
+    fun setMediaItem(uri: String, mimeType: String?, title: String)
     fun prepare()
     fun play()
     fun pause()
@@ -57,7 +57,14 @@ private class ExoPlayerPort(private val player: ExoPlayer) : Media3PlayerPort {
     override val playerError: PlaybackException? get() = player.playerError
     override fun addListener(listener: Player.Listener) = player.addListener(listener)
     override fun removeListener(listener: Player.Listener) = player.removeListener(listener)
-    override fun setMediaItem(item: MediaItem) = player.setMediaItem(item)
+    override fun setMediaItem(uri: String, mimeType: String?, title: String) {
+        val item = MediaItem.Builder()
+            .setUri(uri)
+            .setMimeType(mimeType)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+            .build()
+        player.setMediaItem(item)
+    }
     override fun prepare() = player.prepare()
     override fun play() = player.play()
     override fun pause() = player.pause()
@@ -98,16 +105,7 @@ internal class Media3PlaybackSession(
         require(uri.scheme.equals("content", ignoreCase = true)) {
             "Media playback requires a host-granted content URI."
         }
-        val item = MediaItem.Builder()
-            .setUri(source.contentUri)
-            .setMimeType(source.mimeType)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(source.displayName)
-                    .build()
-            )
-            .build()
-        player.setMediaItem(item)
+        player.setMediaItem(source.contentUri, source.mimeType, source.displayName)
         player.prepare()
         if (autoPlay) player.play() else player.pause()
         publish()
