@@ -198,6 +198,11 @@ fun MediaPlayerDialog(
             }, context.mainExecutor)
         }
         onDispose {
+            // Also cover system Back / parent dismissal, not only the close icon.
+            if (isVideo) {
+                controller?.stop()
+                controller?.clearMediaItems()
+            }
             if (future != null) MediaController.releaseFuture(future)
             controller = null
         }
@@ -415,8 +420,18 @@ fun MediaPlayerDialog(
                             Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Play video over other apps")
                         }
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close player; playback continues in background")
+                    IconButton(onClick = {
+                        if (isVideo) {
+                            // Video dismissal is a close operation, not a handoff to background audio.
+                            controller?.stop()
+                            controller?.clearMediaItems()
+                        }
+                        onDismiss()
+                    }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = if (isVideo) "Close video and stop playback" else "Close player; audio playback continues in background"
+                        )
                     }
                 }
 
