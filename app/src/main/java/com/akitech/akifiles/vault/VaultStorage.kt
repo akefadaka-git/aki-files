@@ -46,6 +46,7 @@ class VaultStorage internal constructor(
     suspend fun import(input: InputStream, itemId: String = UUID.randomUUID().toString()): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
+                keyProvider.requireAuthorized()
                 val id = validateId(itemId)
                 val target = File(root, "$id.akv")
                 check(!target.exists()) { "A vault item with this identifier already exists." }
