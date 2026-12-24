@@ -22,8 +22,8 @@ internal object VaultKeyStore : VaultKeyProvider {
         val store = KeyStore.getInstance(STORE).apply { load(null) }
         val existing = store.getKey(CURRENT_ALIAS, null) as? SecretKey ?: return null
         val info = SecretKeyFactory.getInstance(existing.algorithm, STORE)
-            .getKeySpec(existing, KeyInfo::class.java)
-        check(info.isUserAuthenticationRequired) {
+            .getKeySpec(existing, KeyInfo::class.java) as KeyInfo
+        check(info.isUserAuthenticationRequired()) {
             "The current vault key does not enforce user authentication."
         }
         return existing
