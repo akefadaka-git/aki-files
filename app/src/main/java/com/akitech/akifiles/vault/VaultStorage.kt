@@ -142,7 +142,8 @@ class VaultStorage internal constructor(
      * each authenticated AKV2 replacement has been atomically installed.
      */
     suspend fun migrateLegacyItems(): Result<VaultMigrationReport> = withContext(Dispatchers.IO) {
-        runCatching {
+        synchronized(operationLock) {
+            runCatching {
             keyProvider.requireAuthorized()
             recoverInterruptedMigrations()
             val legacyFiles = root.listFiles().orEmpty().filter { file ->
@@ -192,6 +193,7 @@ class VaultStorage internal constructor(
             val remaining = countLegacyArtifacts()
             if (remaining == 0) keyProvider.deleteLegacyKey()
             VaultMigrationReport(migrated, remaining)
+            }
         }
     }
 
