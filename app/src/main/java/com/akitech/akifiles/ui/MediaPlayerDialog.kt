@@ -86,6 +86,8 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.akitech.akifiles.MainActivity
 import com.akitech.akifiles.media.MusicPlaybackService
+import com.akitech.akifiles.media.Media3PlaybackEngine
+import com.akitech.akifiles.media.MediaPlaybackStatus
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.FileOpenRouter
 import kotlinx.coroutines.Dispatchers
@@ -231,6 +233,24 @@ fun MediaPlayerDialog(
         currentTrackName = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: currentTrackName
         repeatEnabled = player.repeatMode == Player.REPEAT_MODE_ONE
         shuffleEnabled = player.shuffleModeEnabled
+    }
+
+    // The contract session wraps the connected MediaController; it never owns
+    // or releases the service's ExoPlayer.
+    val playbackEngine = remember(context) { Media3PlaybackEngine(context) }
+    DisposableEffect(controller, playbackEngine) {
+        val activeController = controller
+        if (activeController == null) return@DisposableEffect onDispose { }
+        val playbackSession = playbackEngine.createSession(activeController)
+        playbackSession.setListener { snapshot ->
+            isPlaying = snapshot.status == MediaPlaybackStatus.PLAYING
+            position = snapshot.positionMs
+            duration = snapshot.durationMs ?: 0L
+            if (snapshot.status == MediaPlaybackStatus.ERROR) {
+                playbackError = snapshot.errorMessage ?: "This media format could not be played on this device."
+            }
+        }
+        onDispose { playbackSession.close() }
     }
 
     DisposableEffect(controller) {
