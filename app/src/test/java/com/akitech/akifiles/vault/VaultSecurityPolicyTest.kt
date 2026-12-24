@@ -15,8 +15,8 @@ class VaultSecurityPolicyTest {
     @Test
     fun unsupportedTimeoutsRoundUpToTheNextSupportedSecureWindow() {
         assertEquals(5, VaultSecurityPolicy.normalizeAutoLockSeconds(1))
-        assertEquals(5, VaultSecurityPolicy.normalizeAutoLockSeconds(10))
-        assertEquals(15, VaultSecurityPolicy.normalizeAutoLockSeconds(16))
+        assertEquals(15, VaultSecurityPolicy.normalizeAutoLockSeconds(10))
+        assertEquals(30, VaultSecurityPolicy.normalizeAutoLockSeconds(16))
         assertEquals(30, VaultSecurityPolicy.normalizeAutoLockSeconds(45))
         assertEquals(30, VaultSecurityPolicy.normalizeAutoLockSeconds(Int.MAX_VALUE))
     }
