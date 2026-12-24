@@ -100,7 +100,7 @@ internal fun AnalysisWorkspacePage(
             else OutlinedButton(onClick = { scope = "FILE" }, modifier = Modifier.weight(1f)) { Text("Specific file") }
         }
         when (scope) {
-            "DEVICE" -> DeviceIntelligencePage(PaddingValues(0.dp))
+            "DEVICE" -> DeviceIntelligencePage(PaddingValues(0.dp), enableInternalScroll = false)
             "ALL_STORAGE" -> {
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { AnalysisNotice("Device storage analysis unavailable", it) }
