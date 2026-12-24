@@ -130,7 +130,6 @@ fun AkiFilesApp() {
                     // Lock immediately when the app leaves the foreground; the configured
                     // in-foreground timeout never overrides this background security boundary.
                     VaultSession.lock()
-                    showVaultBrowser = false
                 }
             }
             owner.lifecycle.addObserver(observer)
