@@ -31,10 +31,10 @@ class Media3PlaybackSessionTest {
 
         session.prepare(source())
 
-        assertNotNull(player.mediaItem)
-        assertEquals("content://media/external/video/42", player.mediaItem?.localConfiguration?.uri.toString())
-        assertEquals("video/mp4", player.mediaItem?.localConfiguration?.mimeType)
-        assertEquals("sample.mp4", player.mediaItem?.mediaMetadata?.title)
+        assertNotNull(player.capturedMediaItem)
+        assertEquals("content://media/external/video/42", player.capturedMediaItem?.localConfiguration?.uri.toString())
+        assertEquals("video/mp4", player.capturedMediaItem?.localConfiguration?.mimeType)
+        assertEquals("sample.mp4", player.capturedMediaItem?.mediaMetadata?.title)
         assertEquals(1, player.prepareCalls)
         assertEquals(1, player.pauseCalls)
         assertEquals(0, player.playCalls)
@@ -139,7 +139,7 @@ class Media3PlaybackSessionTest {
         override var playbackParameters: PlaybackParameters = PlaybackParameters(1f)
         override var playerError: PlaybackException? = null
 
-        var mediaItem: MediaItem? = null
+        var capturedMediaItem: MediaItem? = null
         var prepareCalls = 0
         var playCalls = 0
         var pauseCalls = 0
@@ -150,7 +150,7 @@ class Media3PlaybackSessionTest {
 
         override fun addListener(listener: Player.Listener) { listeners += listener }
         override fun removeListener(listener: Player.Listener) { listeners -= listener }
-        override fun setMediaItem(item: MediaItem) { mediaItem = item }
+        override fun setMediaItem(item: MediaItem) { capturedMediaItem = item }
         override fun prepare() { prepareCalls++ }
         override fun play() { playCalls++; isPlaying = true }
         override fun pause() { pauseCalls++; isPlaying = false }
