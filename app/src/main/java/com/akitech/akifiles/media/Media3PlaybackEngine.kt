@@ -134,7 +134,7 @@ private class Media3PlaybackSession(
     }
 }
 
-private object Media3CapabilityPolicy {
+internal object Media3CapabilityPolicy {
     private val audioExtensions = setOf("aac", "flac", "m4a", "mp3", "ogg", "opus", "wav", "wma")
     private val videoExtensions = setOf("3gp", "avi", "mkv", "mov", "mp4", "mpeg", "mpg", "webm")
 
