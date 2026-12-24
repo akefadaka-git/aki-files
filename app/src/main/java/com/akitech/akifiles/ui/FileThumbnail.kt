@@ -144,12 +144,7 @@ fun FileThumbnail(
                 contentScale = ContentScale.Crop
             )
         } else {
-            Icon(
-                imageVector = fileTypeIcon(fallback),
-                contentDescription = "${fallback.name.lowercase().replace('_', ' ')} file",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.fillMaxSize(0.62f)
-            )
+            FileTypeIcon(fallback, Modifier.fillMaxSize(0.62f))
         }
     }
 }
@@ -204,6 +199,15 @@ private fun decodeImageThumbnail(context: android.content.Context, uri: android.
 
 
 @Composable
+fun FileTypeIcon(type: FileType, modifier: Modifier = Modifier) {
+    Icon(
+        imageVector = fileTypeIcon(type),
+        contentDescription = "${type.name.lowercase().replace('_', ' ')} file",
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+    )
+}
+
 private fun fileTypeIcon(type: FileType): ImageVector = when (type) {
     FileType.DIRECTORY -> Icons.Filled.Folder
     FileType.APK -> Icons.Filled.Android
