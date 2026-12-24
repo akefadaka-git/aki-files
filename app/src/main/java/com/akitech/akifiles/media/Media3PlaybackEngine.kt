@@ -67,7 +67,8 @@ private class ExoPlayerPort(private val player: ExoPlayer) : Media3PlayerPort {
 }
 
 internal class Media3PlaybackSession(
-    private val player: Media3PlayerPort
+    private val player: Media3PlayerPort,
+    private val assertMainThread: () -> Unit = ::checkMainThread
 ) : MediaPlaybackSession {
     private var listener: MediaPlaybackListener? = null
     private var closed = false
@@ -155,7 +156,7 @@ internal class Media3PlaybackSession(
 
     override fun close() {
         if (closed) return
-        checkMainThread()
+        assertMainThread()
         closed = true
         listener = null
         player.removeListener(playerListener)
@@ -167,7 +168,7 @@ internal class Media3PlaybackSession(
     }
 
     private fun checkUsable() {
-        checkMainThread()
+        assertMainThread()
         check(!closed) { "Playback session is already closed." }
     }
 }
