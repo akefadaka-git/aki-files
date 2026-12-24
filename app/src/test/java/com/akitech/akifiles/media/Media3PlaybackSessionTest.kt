@@ -1,12 +1,10 @@
 package com.akitech.akifiles.media
 
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -31,10 +29,9 @@ class Media3PlaybackSessionTest {
 
         session.prepare(source())
 
-        assertNotNull(player.capturedMediaItem)
-        assertEquals("content://media/external/video/42", player.capturedMediaItem?.localConfiguration?.uri.toString())
-        assertEquals("video/mp4", player.capturedMediaItem?.localConfiguration?.mimeType)
-        assertEquals("sample.mp4", player.capturedMediaItem?.mediaMetadata?.title)
+        assertEquals("content://media/external/video/42", player.capturedUri)
+        assertEquals("video/mp4", player.capturedMimeType)
+        assertEquals("sample.mp4", player.capturedTitle)
         assertEquals(1, player.prepareCalls)
         assertEquals(1, player.pauseCalls)
         assertEquals(0, player.playCalls)
@@ -139,7 +136,9 @@ class Media3PlaybackSessionTest {
         override var playbackParameters: PlaybackParameters = PlaybackParameters(1f)
         override var playerError: PlaybackException? = null
 
-        var capturedMediaItem: MediaItem? = null
+        var capturedUri: String? = null
+        var capturedMimeType: String? = null
+        var capturedTitle: String? = null
         var prepareCalls = 0
         var playCalls = 0
         var pauseCalls = 0
@@ -150,7 +149,11 @@ class Media3PlaybackSessionTest {
 
         override fun addListener(listener: Player.Listener) { listeners += listener }
         override fun removeListener(listener: Player.Listener) { listeners -= listener }
-        override fun setMediaItem(item: MediaItem) { capturedMediaItem = item }
+        override fun setMediaItem(uri: String, mimeType: String?, title: String) {
+            capturedUri = uri
+            capturedMimeType = mimeType
+            capturedTitle = title
+        }
         override fun prepare() { prepareCalls++ }
         override fun play() { playCalls++; isPlaying = true }
         override fun pause() { pauseCalls++; isPlaying = false }
