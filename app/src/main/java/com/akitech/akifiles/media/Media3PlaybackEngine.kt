@@ -140,12 +140,17 @@ internal object Media3CapabilityPolicy {
 
     fun forSource(source: MediaSource): Set<MediaCapability> {
         val mime = source.mimeType?.substringBefore(';')?.trim()?.lowercase()
-        val extension = Uri.parse(source.contentUri).lastPathSegment
-            ?.substringAfterLast('.', "")
-            ?.lowercase()
+        // Keep this policy JVM-testable: android.net.Uri is a framework stub in
+        // local unit tests and Uri.parse() is not implemented by the test runtime.
+        val uriPath = source.contentUri.substringBefore('?').substringBefore('#')
+        val uriFileName = uriPath.substringAfterLast('/')
+        val displayExtension = source.displayName.substringAfterLast('.', "").lowercase()
+        val uriExtension = uriFileName.substringAfterLast('.', "").lowercase()
+        val extension = displayExtension.ifBlank { uriExtension }
         val audioOrVideo = mime?.startsWith("audio/") == true ||
             mime?.startsWith("video/") == true ||
-            extension in audioExtensions || extension in videoExtensions
+            extension in audioExtensions ||
+            extension in videoExtensions
         return if (audioOrVideo) {
             setOf(MediaCapability.SEEK, MediaCapability.PLAYBACK_SPEED)
         } else {
