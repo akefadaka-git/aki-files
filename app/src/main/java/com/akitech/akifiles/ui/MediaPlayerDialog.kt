@@ -105,13 +105,13 @@ fun MediaPlayerDialog(
     onEnterPictureInPicture: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    var controller by remember { mutableStateOf<MediaController?>(null) }
     // Video is hosted in the Activity window, so system Back must explicitly close it.
     BackHandler(enabled = isVideo) {
         controller?.stop()
         controller?.clearMediaItems()
         onDismiss()
     }
-    var controller by remember { mutableStateOf<MediaController?>(null) }
     var connectionError by remember { mutableStateOf<String?>(null) }
     var playbackError by remember(document.uri) { mutableStateOf<String?>(null) }
     var currentTrackName by remember(document.uri) { mutableStateOf(document.name ?: if (isVideo) "Video" else "Audio track") }
