@@ -5,112 +5,63 @@ on:
   push:
     branches: [main]
 
+# Serialize every Android CI run in this repository. Never cancel an active run
+# or allow another branch/PR run to execute alongside it.
+concurrency:
+  group: aki-files-android-ci
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
-    name: Build, unit tests, and lint (API ${{ matrix.api-level }})
+    name: Build, unit tests, lint, and sequential API verification
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        api-level: [28, 29, 35]
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - name: Checkout exact candidate SHA
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
+
       - name: Generate Gradle wrapper
         run: gradle --no-daemon wrapper --gradle-version 9.6.0 --distribution-type bin
-      - name: Preserve generated wrapper files
-        uses: actions/upload-artifact@v4
-        with:
-          name: gradle-wrapper-bootstrap
-          path: |
-            gradlew
-            gradlew.bat
-            gradle/wrapper/gradle-wrapper.jar
-            gradle/wrapper/gradle-wrapper.properties
-          if-no-files-found: error
-          retention-days: 1
-      - name: Commit generated wrapper to main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add gradlew gradlew.bat gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties
-          if ! git diff --cached --quiet; then
-            git commit -m "build: add Gradle 9.6.0 wrapper"
-            git push origin HEAD:main
-          fi
-          echo "WRAPPER_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          git status --short
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools'
+
       - name: Install Android platform
         run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
-      - name: Verify checked-in wrapper commit
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          test -x ./gradlew
-          test -s gradle/wrapper/gradle-wrapper.jar
-          test -s gradle/wrapper/gradle-wrapper.properties
-          echo "Testing wrapper commit: $WRAPPER_COMMIT"
-          git rev-parse HEAD
+
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
-      - name: Prepare physical-device test package
-        run: |
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          sha256sum "$APK" > app/build/outputs/apk/debug/SHA256SUMS.txt
-          {
-            echo "Repository: $GITHUB_REPOSITORY"
-            echo "Commit: $(git rev-parse HEAD)"
-            echo "Workflow run: $GITHUB_RUN_ID"
-            echo "Build variant: debug (A3.4 UI acceptance)"
-            echo "Package: com.akitech.akifiles"
-            echo "APK: app-debug.apk"
-          } > app/build/outputs/apk/debug/BUILD_INFO.txt
-      - name: Upload debug APK for physical-device acceptance
-        uses: actions/upload-artifact@v4
-        with:
-          name: aki-files-a3.4-ui-physical-test-apk
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/debug/SHA256SUMS.txt
-            app/build/outputs/apk/debug/BUILD_INFO.txt
-          if-no-files-found: error
-          retention-days: 7
+
       - name: Run unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
-      - name: Enable KVM for Android emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          ls -l /dev/kvm
-      - name: Run Android instrumentation tests
+
+      - name: Run lint
+        run: ./gradlew --no-daemon lintDebug
+
+      # These emulator targets are deliberately sequential. GitHub's default
+      # step failure behavior skips every later API target after the first error.
+      - name: Run Android instrumentation tests (API 28)
         uses: reactivecircus/android-emulator-runner@v2.33.0
-        id: instrumentation
-        continue-on-error: true
         with:
-          api-level: ${{ matrix.api-level }}
+          api-level: 28
           target: google_apis
           arch: x86_64
           profile: pixel_2
@@ -121,65 +72,58 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: ./gradlew --no-daemon connectedDebugAndroidTest
-      - name: Run lint
-        if: always()
-        run: ./gradlew --no-daemon lintDebug
-      - name: Summarize JUnit XML results
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import glob
-          import os
-          import xml.etree.ElementTree as ET
 
-          patterns = [
-              "app/build/test-results/testDebugUnitTest/**/*.xml",
-              "app/build/outputs/androidTest-results/**/*.xml",
-              "app/build/reports/androidTests/connected/**/*.xml",
-          ]
-          paths = sorted({path for pattern in patterns for path in glob.glob(pattern, recursive=True)})
-          summary = []
-          totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
-          for path in paths:
-              try:
-                  root = ET.parse(path).getroot()
-              except (ET.ParseError, OSError):
-                  continue
-              suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
-              counts = {key: 0 for key in totals}
-              for suite in suites:
-                  for key in counts:
-                      counts[key] += int(suite.attrib.get(key, "0"))
-              if counts["tests"]:
-                  for key in totals:
-                      totals[key] += counts[key]
-                  summary.append(f"- `{path}`: {counts['tests']} tests, {counts['failures']} failures, {counts['errors']} errors, {counts['skipped']} skipped")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
-              output.write("## JUnit report inventory\n")
-              output.write("\n".join(summary) if summary else "No JUnit XML files were found.\n")
-              output.write(f"\n\n**Aggregated totals:** {totals['tests']} tests; {totals['failures']} failures; {totals['errors']} errors; {totals['skipped']} skipped.\n")
-          if not summary:
-              print("::warning::No JUnit XML files were found in expected report directories.")
-          PY
-      - name: Upload instrumentation, unit-test, and lint diagnostics
-        if: always()
+      - name: Run Android instrumentation tests (API 29)
+        uses: reactivecircus/android-emulator-runner@v2.33.0
+        with:
+          api-level: 29
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          emulator-boot-timeout: 600
+          disable-linux-hw-accel: false
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
+
+      - name: Run Android instrumentation tests (API 35)
+        uses: reactivecircus/android-emulator-runner@v2.33.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          emulator-boot-timeout: 600
+          disable-linux-hw-accel: false
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
+
+      - name: Prepare physical-device test package
+        run: |
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          sha256sum "$APK" > app/build/outputs/apk/debug/SHA256SUMS.txt
+          {
+            echo "Repository: $GITHUB_REPOSITORY"
+            echo "Commit: $(git rev-parse HEAD)"
+            echo "Workflow run: $GITHUB_RUN_ID"
+            echo "Build variant: debug"
+            echo "Package: com.akitech.akifiles"
+            echo "APK: app-debug.apk"
+          } > app/build/outputs/apk/debug/BUILD_INFO.txt
+
+      - name: Upload debug APK for physical-device acceptance
         uses: actions/upload-artifact@v4
         with:
-          name: android-verification-diagnostics
+          name: aki-files-physical-test-apk
           path: |
-            app/build/reports/androidTests/connected/
-            app/build/reports/lint-results-debug.html
-            app/build/reports/lint-results-debug.sarif
-            app/build/reports/tests/testDebugUnitTest/
-            app/build/test-results/testDebugUnitTest/
-            app/build/outputs/androidTest-logcat.txt
-            app/build/outputs/androidTest-results/
-          if-no-files-found: warn
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/SHA256SUMS.txt
+            app/build/outputs/apk/debug/BUILD_INFO.txt
+          if-no-files-found: error
           retention-days: 7
-      - name: Enforce instrumentation test result
-        if: always()
-        run: |
-          if [ "${{ steps.instrumentation.outcome }}" != "success" ]; then
-            echo "Android instrumentation tests did not pass."
-            exit 1
-          fi
