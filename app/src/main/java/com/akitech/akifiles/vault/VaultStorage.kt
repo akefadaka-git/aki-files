@@ -33,6 +33,11 @@ class VaultStorage internal constructor(
 ) {
     constructor(context: Context) : this(context, VaultKeyStore)
 
+    private companion object {
+        /** Serializes export against deletion/migration across VaultStorage instances. */
+        val operationLock = Any()
+    }
+
     private val root = File(context.applicationContext.noBackupFilesDir, "aki-vault").apply {
         if (!exists() && !mkdirs()) throw IOException("Could not create the private vault directory.")
         if (!isDirectory) throw IOException("The private vault path is not a directory.")
@@ -67,28 +72,34 @@ class VaultStorage internal constructor(
 
     suspend fun export(itemId: String, output: OutputStream): Result<Unit> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                keyProvider.requireAuthorized()
-                val source = encryptedFile(itemId)
-                val staging = File(root, ".export-" + UUID.randomUUID() + ".tmp")
-                try {
+            synchronized(operationLock) {
+                runCatching {
+                    keyProvider.requireAuthorized()
+                    val id = validateId(itemId)
+                    val source = encryptedFile(id)
+
+                    // GCM decryption can emit plaintext before its final tag is checked.
+                    // Authenticate the complete, app-private ciphertext first, then stream
+                    // a second read directly to the caller. This avoids plaintext staging.
                     source.inputStream().use { encrypted ->
-                        staging.outputStream().use { plaintext -> VaultFileCipher.decrypt(encrypted, plaintext, validateId(itemId), keyProvider) }
+                        VaultFileCipher.decrypt(encrypted, DiscardOutputStream, id, keyProvider)
                     }
-                    staging.inputStream().use { plaintext -> plaintext.copyTo(output) }
+                    source.inputStream().use { encrypted ->
+                        VaultFileCipher.decrypt(encrypted, output, id, keyProvider)
+                    }
                     output.flush()
                     Unit
-                } finally {
-                    staging.delete()
                 }
             }
         }
 
     suspend fun delete(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            keyProvider.requireAuthorized()
-            val file = encryptedFile(itemId)
-            if (!file.delete()) throw IOException("The encrypted vault item could not be deleted.")
+        synchronized(operationLock) {
+            runCatching {
+                keyProvider.requireAuthorized()
+                val file = encryptedFile(itemId)
+                if (!file.delete()) throw IOException("The encrypted vault item could not be deleted.")
+            }
         }
     }
 
