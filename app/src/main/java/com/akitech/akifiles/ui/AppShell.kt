@@ -1,5 +1,6 @@
 package com.akitech.akifiles.ui
 
+import com.akitech.akifiles.storage.FileTypeResolver
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -427,7 +428,7 @@ internal fun AppDashboardPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else recent.forEach { file ->
             Row(Modifier.fillMaxWidth().clickable { onOpenRecentFile(file) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(fileTypeGlyph(file.document.name.orEmpty()), style = MaterialTheme.typography.titleLarge)
+                FileTypeIcon(FileTypeResolver.resolve(file.document.type, file.document.name, file.document.isDirectory), Modifier.size(28.dp))
                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
                     Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -519,7 +520,7 @@ private fun DashboardCategoryExplorer(
             }.forEach { file ->
                 Card(Modifier.fillMaxWidth().clickable { onOpen(file) }) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FileThumbnail(file.document, fileTypeGlyph(file.document.name.orEmpty()), Modifier.size(64.dp))
+                        FileThumbnail(file.document, FileTypeResolver.resolve(file.document.type, file.document.name, file.document.isDirectory), Modifier.size(64.dp))
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
                             Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.SemiBold)
@@ -599,20 +600,6 @@ private fun FileTypeIcon(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-
-private fun fileTypeGlyph(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
-    "apk" -> "🤖"
-    "pdf" -> "📕"
-    "doc", "docx", "odt", "rtf" -> "📝"
-    "xls", "xlsx", "ods", "csv" -> "📊"
-    "ppt", "pptx", "odp" -> "📽️"
-    "txt", "md", "log", "json", "xml" -> "📃"
-    "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg" -> "🖼️"
-    "zip", "rar", "7z", "tar", "gz", "bz2" -> "🗜️"
-    "mp3", "m4a", "aac", "wav", "ogg", "flac" -> "🎵"
-    "mp4", "mkv", "mov", "avi", "webm", "3gp" -> "🎬"
-    else -> "📄"
-}
 
 private fun categoryGlyph(label: String): String = when (label.lowercase(Locale.ROOT)) {
     "images", "image", "pictures" -> "🖼️"
