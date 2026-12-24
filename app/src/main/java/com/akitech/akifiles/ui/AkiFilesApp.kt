@@ -791,7 +791,7 @@ fun AkiFilesApp() {
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                             singleLine = true,
                             label = { Text("Search files and folders") },
                             leadingIcon = { Text("⌕") },
