@@ -123,7 +123,14 @@ fun AkiFilesApp() {
             onDispose { }
         } else {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) locationRefreshKey++
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    locationRefreshKey++
+                } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                    // Lock immediately when the app leaves the foreground; the configured
+                    // in-foreground timeout never overrides this background security boundary.
+                    VaultSession.lock()
+                    showVaultBrowser = false
+                }
             }
             owner.lifecycle.addObserver(observer)
             onDispose { owner.lifecycle.removeObserver(observer) }
@@ -179,6 +186,15 @@ fun AkiFilesApp() {
     var migrationMessage by remember { mutableStateOf<String?>(null) }
     var vaultItems by remember { mutableStateOf(emptyList<VaultItem>()) }
     var showVaultBrowser by remember { mutableStateOf(false) }
+    val vaultPreferences = remember {
+        context.getSharedPreferences("aki_files_vault_preferences", android.content.Context.MODE_PRIVATE)
+    }
+    var vaultAutoLockSeconds by rememberSaveable {
+        mutableIntStateOf(VaultSecurityPolicy.normalizeAutoLockSeconds(
+            vaultPreferences.getInt("auto_lock_seconds", VaultSecurityPolicy.DEFAULT_AUTO_LOCK_SECONDS)
+        ))
+    }
+    var vaultLockMenuExpanded by remember { mutableStateOf(false) }
     var vaultDeleteTarget by remember { mutableStateOf<String?>(null) }
     var vaultExportTarget by remember { mutableStateOf<String?>(null) }
 
@@ -238,10 +254,10 @@ fun AkiFilesApp() {
         }
     }
 
-    LaunchedEffect(vaultUnlockCounter) {
+    LaunchedEffect(vaultUnlockCounter, vaultAutoLockSeconds) {
         if (vaultUnlockCounter > 0) {
             VaultSession.unlock()
-            delay(VaultKeyStore.AUTHENTICATION_WINDOW_SECONDS * 1000L)
+            delay(vaultAutoLockSeconds * 1000L)
             VaultSession.lock()
         }
     }
@@ -617,7 +633,13 @@ fun AkiFilesApp() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text("Close") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    showVaultBrowser = false
+                    VaultSession.lock()
+                }) { Text("Lock vault") }
+            }
         )
     }
 
@@ -1090,6 +1112,34 @@ fun AkiFilesApp() {
                     Button(onClick = { showVaultBrowser = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Open Secure Folder")
                     }
+                    OutlinedButton(onClick = {
+                        VaultSession.lock()
+                        showVaultBrowser = false
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Lock now")
+                    }
+                    Box {
+                        OutlinedButton(onClick = { vaultLockMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Auto-lock while open · ${vaultAutoLockSeconds}s")
+                        }
+                        DropdownMenu(
+                            expanded = vaultLockMenuExpanded,
+                            onDismissRequest = { vaultLockMenuExpanded = false }
+                        ) {
+                            listOf(5, 15, 30).forEach { seconds ->
+                                DropdownMenuItem(
+                                    text = { Text("${seconds} seconds" + if (vaultAutoLockSeconds == seconds) " ✓" else "") },
+                                    onClick = {
+                                        vaultAutoLockSeconds = seconds
+                                        vaultPreferences.edit().putInt("auto_lock_seconds", seconds).apply()
+                                        vaultLockMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text("Vault locks immediately when AKI FILES leaves the foreground. The in-app timeout is capped by the Android Keystore authentication window.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (legacyAvailable) OutlinedButton(onClick = { migrationDialog = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Migrate existing vault items")
                     }
