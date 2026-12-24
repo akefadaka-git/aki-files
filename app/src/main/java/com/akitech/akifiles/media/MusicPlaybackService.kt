@@ -23,7 +23,22 @@ class MusicPlaybackService : MediaSessionService() {
             setWakeMode(C.WAKE_MODE_LOCAL)
         }
         player = playbackPlayer
-        mediaSession = MediaSession.Builder(this, playbackPlayer).build()
+        mediaSession = MediaSession.Builder(this, playbackPlayer)
+            .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo
+                ): MediaSession.ConnectionResult {
+                    if (!MediaSessionAuthorizationPolicy.isAllowed(controller.isTrusted)) {
+                        return MediaSession.ConnectionResult.reject()
+                    }
+                    return MediaSession.ConnectionResult.accept(
+                        MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS,
+                        MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+                    )
+                }
+            })
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -35,4 +50,10 @@ class MusicPlaybackService : MediaSessionService() {
         player = null
         super.onDestroy()
     }
+}
+
+
+/** Reject untrusted controllers rather than granting default read-only metadata access. */
+internal object MediaSessionAuthorizationPolicy {
+    fun isAllowed(isTrusted: Boolean): Boolean = isTrusted
 }
