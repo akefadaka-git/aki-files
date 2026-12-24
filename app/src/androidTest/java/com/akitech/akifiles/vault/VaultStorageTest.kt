@@ -18,6 +18,14 @@ class VaultStorageTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    fun productionAesKeyMetadataCanBeReadThroughAndroidKeyStoreSecretKeyFactory() {
+        val key = VaultKeyStore.getOrCreateKey()
+
+        assertTrue("The production vault key must be AES", key.algorithm.equals("AES", ignoreCase = true))
+        assertTrue("The existing production key must remain discoverable", VaultKeyStore.getExistingKey() != null)
+    }
+
+    @Test
     fun productionVaultKeyRequiresRecentUserAuthentication() {
         val spec = VaultKeyStore.buildKeySpec()
 
