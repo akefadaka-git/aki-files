@@ -55,6 +55,7 @@ import com.akitech.akifiles.vault.VaultBiometricAuthenticator
 import com.akitech.akifiles.vault.VaultKeyStore
 import com.akitech.akifiles.vault.VaultSession
 import com.akitech.akifiles.vault.VaultStorage
+import com.akitech.akifiles.vault.VaultSecurityPolicy
 import com.akitech.akifiles.vault.VaultItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -199,6 +200,22 @@ fun AkiFilesApp() {
     var vaultExportTarget by remember { mutableStateOf<String?>(null) }
 
     val activeDestination = AppDestination.valueOf(activeDestinationName)
+
+    // Prevent Android screenshots and recents thumbnails while the private Vault is active.
+    DisposableEffect(activeDestinationName, vaultUnlocked, showVaultBrowser) {
+        val activity = context as? android.app.Activity
+        val protectWindow = activeDestination == AppDestination.VAULT || showVaultBrowser
+        if (protectWindow) {
+            activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (protectWindow) {
+                activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
     val inStorage = activeDestination == AppDestination.STORAGE
     val backAction = resolveBackNavigationAction(
         overlayOpen = destinationBrowserVisible || deleteDialog || createDialog || renameTarget != null || propertiesTarget != null ||
