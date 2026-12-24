@@ -200,6 +200,8 @@ fun AkiFilesApp() {
     var vaultLockMenuExpanded by remember { mutableStateOf(false) }
     var vaultDeleteTarget by remember { mutableStateOf<String?>(null) }
     var vaultExportTarget by remember { mutableStateOf<String?>(null) }
+    var vaultImportBusy by remember { mutableStateOf(false) }
+    var vaultImportMessage by remember { mutableStateOf<String?>(null) }
 
     val activeDestination = navigationState.current
 
@@ -316,6 +318,32 @@ fun AkiFilesApp() {
             }
         }
         vaultExportTarget = null
+    }
+
+    val vaultImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                vaultImportBusy = true
+                vaultImportMessage = null
+                val results = withContext(Dispatchers.IO) {
+                    val storage = VaultStorage(context)
+                    val imported = uris.map { uri ->
+                        runCatching {
+                            val input = context.contentResolver.openInputStream(uri)
+                                ?: error("Android could not read the selected file.")
+                            input.use { storage.import(it).getOrThrow() }
+                        }
+                    }
+                    imported to runCatching { storage.listItems() }
+                }
+                val succeeded = results.first.count { it.isSuccess }
+                val failed = results.first.size - succeeded
+                results.second.onSuccess { vaultItems = it }
+                    .onFailure { vaultError = it.message ?: "The Vault could not be refreshed." }
+                vaultImportMessage = "$succeeded file(s) encrypted and added; $failed failed. Original files were not changed."
+                vaultImportBusy = false
+            }
+        }
     }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -1117,6 +1145,16 @@ fun AkiFilesApp() {
                 if (vaultUnlocked) {
                     Button(onClick = { showVaultBrowser = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Open Secure Folder")
+                    }
+                    Button(
+                        onClick = { vaultImportPicker.launch(arrayOf("*/*")) },
+                        enabled = !vaultImportBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (vaultImportBusy) "Adding files…" else "Add files to Vault")
+                    }
+                    vaultImportMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedButton(onClick = {
                         VaultSession.lock()
