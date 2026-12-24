@@ -1,5 +1,7 @@
 package com.akitech.akifiles.ui
 
+import com.akitech.akifiles.navigation.AppDestination
+
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

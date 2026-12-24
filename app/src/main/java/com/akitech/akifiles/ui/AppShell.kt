@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.akitech.akifiles.AppIdentity
+import com.akitech.akifiles.navigation.AppDestination
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageStatistics
 import com.akitech.akifiles.storage.StorageCategory
@@ -76,17 +77,18 @@ import com.akitech.akifiles.storage.StorageStatisticsFile
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-internal fun initialAppDestination(): AppDestination = AppDestination.STORAGE
+private val AppDestination.icon: ImageVector
+    get() = when (this) {
+        AppDestination.DASHBOARD -> Icons.Outlined.Dashboard
+        AppDestination.STORAGE -> Icons.Outlined.FolderOpen
+        AppDestination.ANALYSIS -> Icons.Outlined.Analytics
+        AppDestination.VAULT -> Icons.Outlined.Lock
+        AppDestination.FILE_SHARE -> Icons.Outlined.Share
+        AppDestination.SETTINGS -> Icons.Outlined.Settings
+        AppDestination.HELP -> Icons.Outlined.HelpOutline
+    }
 
-internal enum class AppDestination(val title: String, val description: String, val icon: ImageVector) {
-    DASHBOARD("Dashboard", "Your workspace overview", Icons.Outlined.Dashboard),
-    STORAGE("Storage", "Browse files and folders", Icons.Outlined.FolderOpen),
-    ANALYSIS("Analysis", "Understand your storage", Icons.Outlined.Analytics),
-    VAULT("Vault", "Protected private files", Icons.Outlined.Lock),
-    FILE_SHARE("File Share", "Send and receive files", Icons.Outlined.Share),
-    SETTINGS("Settings & Configuration", "Control your app experience", Icons.Outlined.Settings),
-    HELP("Help", "Guides and support", Icons.Outlined.HelpOutline)
-}
+internal fun initialAppDestination(): AppDestination = AppDestination.STORAGE
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,6 +152,7 @@ internal fun AppShell(
                     if (destination == AppDestination.STORAGE) storageHeader?.invoke()
                 }
             },
+            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.safeDrawing,
             bottomBar = {
                 Text("AKI FILES  ·  LOCAL-FIRST", Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

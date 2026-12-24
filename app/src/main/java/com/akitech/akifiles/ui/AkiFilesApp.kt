@@ -39,6 +39,9 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
+import com.akitech.akifiles.navigation.AppDestination
+import com.akitech.akifiles.navigation.AppNavigationState
+import com.akitech.akifiles.ui.navigation.AppNavHost
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.DocumentOperations
 import com.akitech.akifiles.storage.FileOpenRouter
@@ -155,7 +158,7 @@ fun AkiFilesApp() {
         mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
             .getBoolean("welcome_completed", false))
     }
-    var activeDestinationName by remember { mutableStateOf(initialAppDestination().name) }
+    var navigationState by rememberSaveable(stateSaver = AppNavigationState.Saver) { mutableStateOf(AppNavigationState.initial()) }
     var viewMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
@@ -198,10 +201,10 @@ fun AkiFilesApp() {
     var vaultDeleteTarget by remember { mutableStateOf<String?>(null) }
     var vaultExportTarget by remember { mutableStateOf<String?>(null) }
 
-    val activeDestination = AppDestination.valueOf(activeDestinationName)
+    val activeDestination = navigationState.current
 
     // Prevent Android screenshots and recents thumbnails while the private Vault is active.
-    DisposableEffect(activeDestinationName, vaultUnlocked, showVaultBrowser) {
+    DisposableEffect(activeDestination, vaultUnlocked, showVaultBrowser) {
         val activity = context as? android.app.Activity
         val protectWindow = activeDestination == AppDestination.VAULT || showVaultBrowser
         if (protectWindow) {
@@ -264,7 +267,7 @@ fun AkiFilesApp() {
             }
             BackNavigationAction.EXIT_APP -> {
                 if (activeDestination != AppDestination.STORAGE) {
-                    activeDestinationName = AppDestination.STORAGE.name
+                    navigationState = navigationState.pop()
                 }
             }
         }
@@ -422,8 +425,8 @@ fun AkiFilesApp() {
     }
 
 
-    LaunchedEffect(activeDestinationName, rootUri, refreshKey, locationRefreshKey) {
-        if (activeDestinationName == AppDestination.DASHBOARD.name) {
+    LaunchedEffect(activeDestination, rootUri, refreshKey, locationRefreshKey) {
+        if (activeDestination == AppDestination.DASHBOARD) {
             val scanRoot = storageLocations.firstOrNull {
                 it.kind == StorageLocationKind.INTERNAL && it.root != null && !it.needsUserGrant
             }?.root
@@ -707,7 +710,7 @@ fun AkiFilesApp() {
     AppShell(
         destination = activeDestination,
         onDestinationSelected = { destination ->
-            activeDestinationName = destination.name
+            navigationState = navigationState.navigate(destination)
             selectedUris.clear()
             globalDiscoveryVisible = false
             selectedAnalysisCategory = null
@@ -801,10 +804,11 @@ fun AkiFilesApp() {
             }
         } else null
     ) { padding ->
-        when (activeDestination) {
+        AppNavHost(navigationState) { hostDestination ->
+            when (hostDestination) {
             AppDestination.DASHBOARD -> Box(Modifier.fillMaxSize().padding(padding)) {
                 AppDashboardPage(
-                    onNavigate = { destination -> activeDestinationName = destination.name },
+                    onNavigate = { destination -> navigationState = navigationState.navigate(destination) },
                     locations = storageLocations,
                     statistics = storageStats,
                     loading = dashboardLoading,
@@ -813,13 +817,13 @@ fun AkiFilesApp() {
                         selectedAnalysisCategory = category
                         rootUri = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }?.rootUri
                         statsVisible = true
-                        activeDestinationName = AppDestination.STORAGE.name
+                        navigationState = navigationState.returnToStorage()
                     },
                     onOpenStorageAnalysis = {
                         selectedAnalysisCategory = null
                         rootUri = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }?.rootUri
                         statsVisible = true
-                        activeDestinationName = AppDestination.STORAGE.name
+                        navigationState = navigationState.returnToStorage()
                     },
                     onOpenRecentFile = { file ->
                         when (FileOpenRouter.resolve(file.document.type, file.document.name).viewer) {
@@ -1177,17 +1181,18 @@ fun AkiFilesApp() {
                         else -> openWithDocument(context, file)
                     }
                 },
-                onOpenStorage = { activeDestinationName = AppDestination.STORAGE.name }
+                onOpenStorage = { navigationState = navigationState.returnToStorage() }
             )
-            AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
+            AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { navigationState = navigationState.returnToStorage() }, padding)
             AppDestination.SETTINGS -> SettingsPage(viewMode, itemScale, sortMode, groupMode, filterMode, allFilesAccessGranted,
                 { viewMode = it }, { itemScale = it }, { sortMode = it }, { groupMode = it }, { filterMode = it },
                 { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply { data = Uri.parse("package:" + context.packageName) }
                     allFilesAccessSettings.launch(intent)
                 } }, { aboutDialog = true }, padding)
-            AppDestination.HELP -> HelpPage({ activeDestinationName = AppDestination.STORAGE.name }, { activeDestinationName = AppDestination.VAULT.name },
-                { activeDestinationName = AppDestination.SETTINGS.name }, { activeDestinationName = AppDestination.FILE_SHARE.name }, padding)
+            AppDestination.HELP -> HelpPage({ navigationState = navigationState.returnToStorage() }, { navigationState = navigationState.navigate(AppDestination.VAULT) },
+                { navigationState = navigationState.navigate(AppDestination.SETTINGS) }, { navigationState = navigationState.navigate(AppDestination.FILE_SHARE) }, padding)
+            }
         }
     }
 
