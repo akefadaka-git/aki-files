@@ -148,12 +148,12 @@ fun AkiFilesApp() {
     var filterMode by rememberSaveable { mutableStateOf(FilterMode.ALL.name) }
     var filterMenu by remember { mutableStateOf(false) }
     var aboutDialog by remember { mutableStateOf(false) }
+    var shareTarget by remember { mutableStateOf<DocumentFile?>(null) }
     val shareFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching {
-            val mime = context.contentResolver.getType(uri) ?: "*/*"
-            val send = Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = android.content.ClipData.newUri(context.contentResolver, "Shared file", uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            context.startActivity(Intent.createChooser(send, "Share with"))
-        }.onFailure { android.widget.Toast.makeText(context, "Unable to share the selected file.", android.widget.Toast.LENGTH_LONG).show() }
+        if (uri != null) {
+            shareTarget = DocumentFile.fromSingleUri(context, uri)
+            navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
+        }
     }
     var welcomeCompleted by rememberSaveable {
         mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
@@ -514,7 +514,8 @@ fun AkiFilesApp() {
     }
 
     val selected = entries.filter { it.uri in selectedUris }
-    val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) && matchesFilter(it, FilterMode.valueOf(filterMode)) }
+    val activeFilter = if (searchQuery.isBlank()) FilterMode.valueOf(filterMode) else FilterMode.ALL
+    val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) && matchesFilter(it, activeFilter) }
     val sorted = filtered.sortedWith(when (SortMode.valueOf(sortMode)) {
         SortMode.NAME -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
         SortMode.TYPE -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { fileType(it).lowercase(Locale.ROOT) }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
@@ -996,17 +997,9 @@ fun AkiFilesApp() {
                     ) {
                         Text(selected.size.toString() + " selected", style = MaterialTheme.typography.labelSmall)
                         TextButton(onClick = { selectedUris.clear() }) { Text("× Cancel") }
-                        TextButton(enabled = selected.size == 1 && !selected.single().isDirectory, onClick = {
-                            val item = selected.single()
-                            runCatching {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = item.type ?: "*/*"
-                                    putExtra(Intent.EXTRA_STREAM, item.uri)
-                                    clipData = android.content.ClipData.newUri(context.contentResolver, item.name, item.uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Share file"))
-                            }.onFailure { android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show() }
+                        TextButton(enabled = selected.size == 1, onClick = {
+                            shareTarget = selected.singleOrNull()
+                            navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                         }) { Text("Share") }
                         TextButton(onClick = { pendingMove = false; destinationBrowserVisible = true }) { Text("Copy") }
                         TextButton(onClick = { pendingMove = true; destinationBrowserVisible = true }) { Text("Move") }
@@ -1070,16 +1063,9 @@ fun AkiFilesApp() {
                                         pendingMove = action == "Move"
                                         destinationBrowserVisible = true
                                     }
-                                    "Share" -> runCatching {
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = document.type ?: "*/*"
-                                            putExtra(Intent.EXTRA_STREAM, document.uri)
-                                            clipData = android.content.ClipData.newUri(context.contentResolver, document.name, document.uri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        context.startActivity(Intent.createChooser(intent, "Share file"))
-                                    }.onFailure {
-                                        android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show()
+                                    "Share" -> {
+                                        shareTarget = document
+                                        navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                                     }
                                     "Rename" -> { renameTarget = document; renameValue = document.name.orEmpty() }
                                     "Delete" -> { selectedUris.clear(); selectedUris.add(document.uri); deleteDialog = true }
@@ -1222,7 +1208,14 @@ fun AkiFilesApp() {
                 },
                 onOpenStorage = { navigationState = navigationState.returnToStorage() }
             )
-            AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { navigationState = navigationState.returnToStorage() }, padding)
+            AppDestination.FILE_SHARE -> FileSharePage(
+                selectedDocument = shareTarget,
+                onChooseFile = { shareFilePicker.launch(arrayOf("*/*")) },
+                onShareWithAndroid = { document -> shareDocumentWithAndroid(context, document) },
+                onClearSelection = { shareTarget = null },
+                onOpenStorage = { navigationState = navigationState.returnToStorage() },
+                contentPadding = padding
+            )
             AppDestination.SETTINGS -> SettingsPage(viewMode, itemScale, sortMode, groupMode, filterMode, allFilesAccessGranted,
                 { viewMode = it }, { itemScale = it }, { sortMode = it }, { groupMode = it }, { filterMode = it },
                 { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -1854,7 +1847,7 @@ private fun dateBucket(timestamp: Long): String {
 }
 
 private fun openDocument(context: android.content.Context, document: DocumentFile) =
-    launchExternalViewer(context, document, chooser = false)
+    launchExternalViewer(context, document, chooser = true)
 
 private fun openWithDocument(context: android.content.Context, document: DocumentFile) =
     launchExternalViewer(context, document, chooser = true)
@@ -1983,13 +1976,60 @@ private fun StorageAnalysisPage(
 }
 @Composable private fun AnalysisMetric(label: String, value: String, modifier: Modifier = Modifier) { Card(modifier) { Column(Modifier.padding(10.dp)) { Text(label, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1) } } }
 @Composable
-private fun FileSharePage(onChooseFile: () -> Unit, onOpenStorage: () -> Unit, contentPadding: PaddingValues) {
+private fun FileSharePage(
+    selectedDocument: DocumentFile?,
+    onChooseFile: () -> Unit,
+    onShareWithAndroid: (DocumentFile) -> Unit,
+    onClearSelection: () -> Unit,
+    onOpenStorage: () -> Unit,
+    contentPadding: PaddingValues
+) {
     Column(Modifier.fillMaxSize().padding(contentPadding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Share a file", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Select a file and Android opens the system share sheet for installed apps and sharing services.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = onChooseFile, modifier = Modifier.fillMaxWidth()) { Text("Choose file to share") }
+        Text("AKI File Share", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Prepare a file or folder in AKI File Share, then choose whether to hand it to Android's installed sharing apps.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onChooseFile, modifier = Modifier.fillMaxWidth()) { Text("Add file to share workspace") }
+        selectedDocument?.let { document ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(document.name ?: "Selected item", fontWeight = FontWeight.SemiBold)
+                    Text(if (document.isDirectory) "Folder · ${runCatching { document.listFiles().size }.getOrDefault(0)} immediate item(s)" else document.type ?: "File",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { onShareWithAndroid(document) }, modifier = Modifier.fillMaxWidth()) { Text("Share with Android apps") }
+                    TextButton(onClick = onClearSelection) { Text("Remove from workspace") }
+                }
+            }
+        } ?: Text("No item selected. Add a file here or open Storage and choose Share from an item's actions.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Browse files in Storage") }
-        Text("AKI FILES grants temporary read access to the selected item. The receiving app or service controls delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("AKI File Share is the in-app preparation workspace. Android Share remains available as the external handoff; receiving apps control delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun shareDocumentWithAndroid(context: android.content.Context, document: DocumentFile) {
+    try {
+        val children = if (document.isDirectory) document.listFiles().filterNot { it.isDirectory } else listOf(document)
+        if (children.isEmpty()) {
+            android.widget.Toast.makeText(context, "This folder has no shareable files. Choose files inside it instead.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val uris = ArrayList(children.map { it.uri })
+        val mimeTypes = children.mapNotNull { it.type }.distinct()
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply { type = children.first().type ?: "*/*"; putExtra(Intent.EXTRA_STREAM, uris.first()) }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = mimeTypes.singleOrNull() ?: "*/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris) }
+        }.apply {
+            clipData = android.content.ClipData.newUri(context.contentResolver, document.name ?: "Shared item", uris.first()).also { clip ->
+                uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share with Android apps"))
+    } catch (error: ActivityNotFoundException) {
+        android.widget.Toast.makeText(context, "No compatible sharing app is installed.", android.widget.Toast.LENGTH_LONG).show()
+    } catch (error: SecurityException) {
+        android.widget.Toast.makeText(context, "Android could not grant access to this item. Reopen its storage location and try again.", android.widget.Toast.LENGTH_LONG).show()
+    } catch (error: Exception) {
+        android.widget.Toast.makeText(context, "The selected item could not be prepared for sharing.", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 @Composable
