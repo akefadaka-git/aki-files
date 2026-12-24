@@ -42,6 +42,7 @@ class VaultStorageTest {
         storage.export(id, restored).getOrThrow()
 
         assertArrayEquals(payload, restored.toByteArray())
+        assertNoPlaintextExportStaging()
         assertTrue(storage.delete(id).isSuccess)
     }
 
@@ -75,7 +76,13 @@ class VaultStorageTest {
 
         assertTrue(result.isFailure)
         assertTrue(output.size() == 0)
+        assertNoPlaintextExportStaging()
         assertFalse(storage.delete(id).isFailure)
+    }
+
+    private fun assertNoPlaintextExportStaging() {
+        val directory = java.io.File(context.noBackupFilesDir, "aki-vault")
+        assertTrue(directory.listFiles().orEmpty().none { it.name.startsWith(".export-") })
     }
 
     @Test
