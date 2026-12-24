@@ -51,6 +51,7 @@ import com.akitech.akifiles.storage.StorageLocationRegistry
 import com.akitech.akifiles.storage.StorageStatistics
 import com.akitech.akifiles.storage.StorageStatisticsScanner
 import com.akitech.akifiles.storage.StorageCategory
+import com.akitech.akifiles.storage.FileTypeResolver
 import com.akitech.akifiles.storage.DiscoveredFile
 import com.akitech.akifiles.storage.GlobalFileDiscovery
 import com.akitech.akifiles.ui.storage.StorageScreenState
@@ -1425,7 +1426,7 @@ private fun FileTile(doc: DocumentFile, selected: Boolean, selectionMode: Boolea
             }
             FileThumbnail(
                 document = doc,
-                fallback = fileIcon(doc),
+                fallback = FileTypeResolver.resolve(doc.type, doc.name, doc.isDirectory),
                 modifier = Modifier.size(width = (scale.iconSize * 2.5f).dp, height = (scale.iconSize * 2.1f).dp)
             )
             Text(doc.name ?: "Unnamed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1441,7 +1442,7 @@ private fun FileRow(doc: DocumentFile, selected: Boolean, selectionMode: Boolean
     var contextMenuExpanded by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = if (scale == ItemScale.SMALL) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            FileThumbnail(document = doc, fallback = fileIcon(doc), modifier = Modifier.size((scale.iconSize + 18).dp))
+            FileThumbnail(document = doc, fallback = FileTypeResolver.resolve(doc.type, doc.name, doc.isDirectory), modifier = Modifier.size((scale.iconSize + 18).dp))
             Column(Modifier.weight(1f)) {
                 Text(doc.name ?: "Unnamed", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (doc.isDirectory) "Folder" else fileType(doc) + "  •  " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1459,7 +1460,7 @@ private fun FileContentCard(doc: DocumentFile, selected: Boolean, selectionMode:
     var contextMenuExpanded by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(18.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FileThumbnail(document = doc, fallback = fileIcon(doc), modifier = Modifier.size(64.dp))
+            FileThumbnail(document = doc, fallback = FileTypeResolver.resolve(doc.type, doc.name, doc.isDirectory), modifier = Modifier.size(64.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(doc.name ?: "Unnamed", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (doc.isDirectory) "Folder" else fileType(doc) + " • " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1800,36 +1801,6 @@ private fun EmptyState(title: String, message: String, action: String, onAction:
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = onAction) { Text(action) }
-    }
-}
-
-private fun fileIcon(doc: DocumentFile): String {
-    val name = doc.name.orEmpty().lowercase(Locale.ROOT)
-    if (doc.isDirectory) return when (name) {
-        "dcim", "pictures", "photos", "images" -> "🖼️"
-        "movies", "videos" -> "🎬"
-        "music", "audio", "sounds" -> "🎵"
-        "documents", "docs" -> "📚"
-        "downloads" -> "📥"
-        "android" -> "🤖"
-        "backups", "backup" -> "🗄️"
-        "secure", "vault", "secure folder" -> "🔒"
-        "archives", "compressed" -> "🗜️"
-        else -> "📁"
-    }
-    val type = doc.type.orEmpty().lowercase(Locale.ROOT)
-    return when {
-        type.startsWith("image/") || name.matches(Regex(".*\\.(png|jpe?g|gif|webp|heic|bmp)$")) -> "🖼️"
-        type.startsWith("video/") || name.matches(Regex(".*\\.(mp4|mkv|mov|avi|webm)$")) -> "🎬"
-        type.startsWith("audio/") || name.matches(Regex(".*\\.(mp3|wav|aac|flac|ogg|m4a)$")) -> "🎵"
-        type == "application/pdf" || name.endsWith(".pdf") -> "📕"
-        name.matches(Regex(".*\\.(doc|docx|odt|rtf)$")) -> "📝"
-        name.matches(Regex(".*\\.(xls|xlsx|csv)$")) -> "📊"
-        name.matches(Regex(".*\\.(ppt|pptx)$")) -> "📽️"
-        name.matches(Regex(".*\\.(zip|rar|7z|tar|gz)$")) -> "🗜️"
-        name.matches(Regex(".*\\.(kt|java|py|js|ts|html|css|json|xml)$")) -> "💻"
-        type.startsWith("text/") -> "📄"
-        else -> "📦"
     }
 }
 
