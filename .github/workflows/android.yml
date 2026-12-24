@@ -81,13 +81,31 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
+          script: |
+            if ./gradlew --no-daemon connectedDebugAndroidTest; then
+              test_status=0
+            else
+              test_status=$?
+            fi
+            mkdir -p artifacts/androidTest/api28
+            if [ -d app/build/outputs/androidTest-results/connected/debug ]; then
+              cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api28/
+            fi
+            if [ -d app/build/reports/androidTests/connected/debug ]; then
+              mkdir -p artifacts/androidTest/api28/report
+              cp -R app/build/reports/androidTests/connected/debug/. artifacts/androidTest/api28/report/
+            fi
+            adb logcat -d -v threadtime > artifacts/androidTest/api28/logcat.txt 2>&1 || true
+            adb shell dumpsys activity activities > artifacts/androidTest/api28/activities.txt 2>&1 || true
+            exit "$test_status"
 
       - name: Preserve JUnit results (API 28)
-        if: success()
+        if: always()
         run: |
           mkdir -p artifacts/androidTest/api28
-          cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api28/
+          if [ -d app/build/outputs/androidTest-results/connected/debug ]; then
+            cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api28/
+          fi
 
       - name: Run Android instrumentation tests (API 29)
         uses: reactivecircus/android-emulator-runner@v2.33.0
@@ -138,7 +156,7 @@ jobs:
           name: aki-files-junit-reports
           path: |
             app/build/test-results/testDebugUnitTest/**/*.xml
-            artifacts/androidTest/**/*.xml
+            artifacts/androidTest/**
           if-no-files-found: error
           retention-days: 7
 
