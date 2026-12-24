@@ -83,6 +83,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: ./gradlew --no-daemon connectedDebugAndroidTest
 
+      - name: Preserve JUnit results (API 28)
+        if: success()
+        run: |
+          mkdir -p artifacts/androidTest/api28
+          cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api28/
+
       - name: Run Android instrumentation tests (API 29)
         uses: reactivecircus/android-emulator-runner@v2.33.0
         with:
@@ -98,6 +104,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: ./gradlew --no-daemon connectedDebugAndroidTest
 
+      - name: Preserve JUnit results (API 29)
+        if: success()
+        run: |
+          mkdir -p artifacts/androidTest/api29
+          cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api29/
+
       - name: Run Android instrumentation tests (API 35)
         uses: reactivecircus/android-emulator-runner@v2.33.0
         with:
@@ -112,6 +124,23 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: ./gradlew --no-daemon connectedDebugAndroidTest
+
+      - name: Preserve JUnit results (API 35)
+        if: success()
+        run: |
+          mkdir -p artifacts/androidTest/api35
+          cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api35/
+
+      - name: Upload JUnit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aki-files-junit-reports
+          path: |
+            app/build/test-results/testDebugUnitTest/**/*.xml
+            artifacts/androidTest/**/*.xml
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Prepare physical-device test package
         run: |
