@@ -13,6 +13,7 @@ import android.media.audiofx.Equalizer
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -104,6 +105,12 @@ fun MediaPlayerDialog(
     onEnterPictureInPicture: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    // Video is hosted in the Activity window, so system Back must explicitly close it.
+    BackHandler(enabled = isVideo) {
+        controller?.stop()
+        controller?.clearMediaItems()
+        onDismiss()
+    }
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var connectionError by remember { mutableStateOf<String?>(null) }
     var playbackError by remember(document.uri) { mutableStateOf<String?>(null) }
