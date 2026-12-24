@@ -424,7 +424,7 @@ fun AkiFilesApp() {
 
     LaunchedEffect(activeDestinationName, rootUri, refreshKey, locationRefreshKey) {
         if (activeDestinationName == AppDestination.DASHBOARD.name) {
-            val scanRoot = currentDocument ?: storageLocations.firstOrNull {
+            val scanRoot = storageLocations.firstOrNull {
                 it.kind == StorageLocationKind.INTERNAL && it.root != null && !it.needsUserGrant
             }?.root
             if (scanRoot != null) {
