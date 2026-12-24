@@ -1,7 +1,6 @@
 package com.akitech.akifiles.media
 
 import android.content.Context
-import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -9,14 +8,14 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import java.net.URI
 
 /**
  * Media3 implementation of the host-neutral playback contracts.
  *
  * The host owns URI permission acquisition and lifetime. This adapter accepts
  * only content URIs and never resolves a path or copies media into app storage.
- * It deliberately does not claim background playback: that requires the host's
- * MediaSessionService integration rather than a UI-owned ExoPlayer instance.
+ * Background playback remains owned by the host MediaSessionService.
  */
 class Media3PlaybackEngine(context: Context) : MediaPlaybackEngine {
     private val appContext = context.applicationContext
@@ -26,12 +25,49 @@ class Media3PlaybackEngine(context: Context) : MediaPlaybackEngine {
 
     override fun createSession(): MediaPlaybackSession {
         checkMainThread()
-        return Media3PlaybackSession(ExoPlayer.Builder(appContext).build())
+        return Media3PlaybackSession(ExoPlayerPort(ExoPlayer.Builder(appContext).build()))
     }
 }
 
-private class Media3PlaybackSession(
-    private val player: ExoPlayer
+/** Narrow seam around Media3 so session lifecycle and state mapping are deterministic in JVM tests. */
+internal interface Media3PlayerPort {
+    val playbackState: Int
+    val isPlaying: Boolean
+    val duration: Long
+    val currentPosition: Long
+    val playbackParameters: PlaybackParameters
+    val playerError: PlaybackException?
+    fun addListener(listener: Player.Listener)
+    fun removeListener(listener: Player.Listener)
+    fun setMediaItem(item: MediaItem)
+    fun prepare()
+    fun play()
+    fun pause()
+    fun seekTo(positionMs: Long)
+    fun setPlaybackSpeed(speed: Float)
+    fun release()
+}
+
+private class ExoPlayerPort(private val player: ExoPlayer) : Media3PlayerPort {
+    override val playbackState: Int get() = player.playbackState
+    override val isPlaying: Boolean get() = player.isPlaying
+    override val duration: Long get() = player.duration
+    override val currentPosition: Long get() = player.currentPosition
+    override val playbackParameters: PlaybackParameters get() = player.playbackParameters
+    override val playerError: PlaybackException? get() = player.playerError
+    override fun addListener(listener: Player.Listener) = player.addListener(listener)
+    override fun removeListener(listener: Player.Listener) = player.removeListener(listener)
+    override fun setMediaItem(item: MediaItem) = player.setMediaItem(item)
+    override fun prepare() = player.prepare()
+    override fun play() = player.play()
+    override fun pause() = player.pause()
+    override fun seekTo(positionMs: Long) = player.seekTo(positionMs)
+    override fun setPlaybackSpeed(speed: Float) = player.setPlaybackSpeed(speed)
+    override fun release() = player.release()
+}
+
+internal class Media3PlaybackSession(
+    private val player: Media3PlayerPort
 ) : MediaPlaybackSession {
     private var listener: MediaPlaybackListener? = null
     private var closed = false
@@ -55,12 +91,14 @@ private class Media3PlaybackSession(
 
     override fun prepare(source: MediaSource, autoPlay: Boolean) {
         checkUsable()
-        val uri = Uri.parse(source.contentUri)
+        val uri = runCatching { URI(source.contentUri) }.getOrElse {
+            throw IllegalArgumentException("Media playback requires a valid host-granted content URI.", it)
+        }
         require(uri.scheme.equals("content", ignoreCase = true)) {
             "Media playback requires a host-granted content URI."
         }
         val item = MediaItem.Builder()
-            .setUri(uri)
+            .setUri(source.contentUri)
             .setMimeType(source.mimeType)
             .setMediaMetadata(
                 MediaMetadata.Builder()
@@ -140,8 +178,7 @@ internal object Media3CapabilityPolicy {
 
     fun forSource(source: MediaSource): Set<MediaCapability> {
         val mime = source.mimeType?.substringBefore(';')?.trim()?.lowercase()
-        // Keep this policy JVM-testable: android.net.Uri is a framework stub in
-        // local unit tests and Uri.parse() is not implemented by the test runtime.
+        // Keep this policy JVM-testable: android.net.Uri is a framework stub in local unit tests.
         val uriPath = source.contentUri.substringBefore('?').substringBefore('#')
         val uriFileName = uriPath.substringAfterLast('/')
         val displayExtension = source.displayName.substringAfterLast('.', "").lowercase()
