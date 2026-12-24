@@ -61,10 +61,10 @@ private class Media3PlaybackSession(
         }
         val item = MediaItem.Builder()
             .setUri(uri)
+            .setMimeType(source.mimeType)
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(source.displayName)
-                    .setMimeType(source.mimeType)
                     .build()
             )
             .build()
