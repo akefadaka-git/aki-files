@@ -152,7 +152,6 @@ internal fun AppShell(
                     if (destination == AppDestination.STORAGE) storageHeader?.invoke()
                 }
             },
-            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets.safeDrawing,
             bottomBar = {
                 Text("AKI FILES  ·  LOCAL-FIRST", Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

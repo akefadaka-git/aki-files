@@ -42,7 +42,7 @@ data class AppNavigationState private constructor(
             return AppNavigationState(restored)
         }
 
-        val Saver: Saver<AppNavigationState, List<String>> = listSaver(
+        val Saver: Saver<AppNavigationState, List<String>> = listSaver<AppNavigationState, String>(
             save = { state -> state.backStack.map(AppDestination::route) },
             restore = { routes -> restore(routes) }
         )
