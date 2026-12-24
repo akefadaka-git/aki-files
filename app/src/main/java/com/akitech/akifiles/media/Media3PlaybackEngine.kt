@@ -8,6 +8,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
 import java.net.URI
 
 /**
@@ -26,6 +27,11 @@ class Media3PlaybackEngine(context: Context) : MediaPlaybackEngine {
     override fun createSession(): MediaPlaybackSession {
         checkMainThread()
         return Media3PlaybackSession(ExoPlayerPort(ExoPlayer.Builder(appContext).build()))
+    }
+
+    fun createSession(controller: MediaController): MediaPlaybackSession {
+        checkMainThread()
+        return Media3PlaybackSession(ControllerMedia3PlayerPort(controller), releasePlayerOnClose = false)
     }
 }
 
@@ -73,9 +79,32 @@ private class ExoPlayerPort(private val player: ExoPlayer) : Media3PlayerPort {
     override fun release() = player.release()
 }
 
+internal class ControllerMedia3PlayerPort(private val controller: MediaController) : Media3PlayerPort {
+    override val playbackState: Int get() = controller.playbackState
+    override val isPlaying: Boolean get() = controller.isPlaying
+    override val duration: Long get() = controller.duration
+    override val currentPosition: Long get() = controller.currentPosition
+    override val playbackParameters: PlaybackParameters get() = controller.playbackParameters
+    override val playerError: PlaybackException? get() = controller.playerError
+    override fun addListener(listener: Player.Listener) = controller.addListener(listener)
+    override fun removeListener(listener: Player.Listener) = controller.removeListener(listener)
+    override fun setMediaItem(uri: String, mimeType: String?, title: String) {
+        val item = MediaItem.Builder().setUri(uri).setMimeType(mimeType)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build()).build()
+        controller.setMediaItem(item)
+    }
+    override fun prepare() = controller.prepare()
+    override fun play() = controller.play()
+    override fun pause() = controller.pause()
+    override fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
+    override fun setPlaybackSpeed(speed: Float) = controller.setPlaybackSpeed(speed)
+    override fun release() = Unit
+}
+
 internal class Media3PlaybackSession(
     private val player: Media3PlayerPort,
-    private val assertMainThread: () -> Unit = ::checkMainThread
+    private val assertMainThread: () -> Unit = ::checkMainThread,
+    private val releasePlayerOnClose: Boolean = true
 ) : MediaPlaybackSession {
     private var listener: MediaPlaybackListener? = null
     private var closed = false
@@ -105,7 +134,7 @@ internal class Media3PlaybackSession(
         require(uri.scheme.equals("content", ignoreCase = true)) {
             "Media playback requires a host-granted content URI."
         }
-        player.setMediaItem(source.contentUri, source.mimeType, source.displayName)
+        player.setMediaItem(source.contentUri, source.mimeType, if (source.scope == MediaSourceScope.PRIVATE_VAULT) "Private media" else source.displayName)
         player.prepare()
         if (autoPlay) player.play() else player.pause()
         publish()
@@ -158,7 +187,7 @@ internal class Media3PlaybackSession(
         closed = true
         listener = null
         player.removeListener(playerListener)
-        player.release()
+        if (releasePlayerOnClose) player.release()
     }
 
     private fun publish() {
