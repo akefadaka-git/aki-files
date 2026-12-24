@@ -45,6 +45,7 @@ import com.akitech.akifiles.ui.navigation.AppNavHost
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.DocumentOperations
 import com.akitech.akifiles.storage.FileOpenRouter
+import com.akitech.akifiles.storage.FileSearchPolicy
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageLocationKind
 import com.akitech.akifiles.storage.StorageLocationRegistry
@@ -514,8 +515,8 @@ fun AkiFilesApp() {
     }
 
     val selected = entries.filter { it.uri in selectedUris }
-    val activeFilter = if (searchQuery.isBlank()) FilterMode.valueOf(filterMode) else FilterMode.ALL
-    val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) && matchesFilter(it, activeFilter) }
+    val activeFilter = if (FileSearchPolicy.shouldApplyBrowserFilter(searchQuery)) FilterMode.valueOf(filterMode) else FilterMode.ALL
+    val filtered = entries.filter { FileSearchPolicy.matchesName(it.name, searchQuery) && matchesFilter(it, activeFilter) }
     val sorted = filtered.sortedWith(when (SortMode.valueOf(sortMode)) {
         SortMode.NAME -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
         SortMode.TYPE -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { fileType(it).lowercase(Locale.ROOT) }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
