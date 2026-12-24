@@ -147,6 +147,7 @@ fun AkiFilesApp() {
     var groupMode by rememberSaveable { mutableStateOf(GroupMode.FOLDERS.name) }
     var filterMode by rememberSaveable { mutableStateOf(FilterMode.ALL.name) }
     var filterMenu by remember { mutableStateOf(false) }
+    var navigationState by rememberSaveable(stateSaver = AppNavigationState.Saver) { mutableStateOf(AppNavigationState.initial()) }
     var aboutDialog by remember { mutableStateOf(false) }
     var shareTarget by remember { mutableStateOf<DocumentFile?>(null) }
     val shareFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -159,7 +160,6 @@ fun AkiFilesApp() {
         mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
             .getBoolean("welcome_completed", false))
     }
-    var navigationState by rememberSaveable(stateSaver = AppNavigationState.Saver) { mutableStateOf(AppNavigationState.initial()) }
     var viewMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
