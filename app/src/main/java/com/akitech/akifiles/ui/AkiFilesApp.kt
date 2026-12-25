@@ -1911,6 +1911,7 @@ private fun StorageAnalysisPage(
     contentPadding: PaddingValues
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val files = entries.filterNot { it.isDirectory }
     val folders = entries.filter { it.isDirectory }
     val bytes = files.sumOf { runCatching { it.length().coerceAtLeast(0L) }.getOrDefault(0L) }
