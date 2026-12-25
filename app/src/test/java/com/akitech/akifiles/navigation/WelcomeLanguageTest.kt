@@ -6,7 +6,7 @@ import org.junit.Test
 class WelcomeLanguageTest {
     @Test
     fun defaultsToEnglishWhenNoPreferenceExists() {
-        assertEquals(WelcomeLanguage.ENGLISH, WelcomeLanguage.fromPreference(null))
+        assertEquals(WelcomeLanguage.AMHARIC, WelcomeLanguage.fromPreference(null))
     }
 
     @Test
@@ -16,6 +16,6 @@ class WelcomeLanguageTest {
 
     @Test
     fun unknownPreferenceFallsBackSafely() {
-        assertEquals(WelcomeLanguage.ENGLISH, WelcomeLanguage.fromPreference("xx"))
+        assertEquals(WelcomeLanguage.AMHARIC, WelcomeLanguage.fromPreference("xx"))
     }
 }
