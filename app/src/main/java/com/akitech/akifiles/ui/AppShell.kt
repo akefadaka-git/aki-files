@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.akitech.akifiles.AppIdentity
@@ -354,6 +355,7 @@ internal fun AppDashboardPage(
     val total = locations.sumOf { it.totalBytes ?: 0L }
     val free = locations.sumOf { it.freeBytes ?: 0L }
     val usedPercent = if (total > 0L) (used.toDouble() * 100.0 / total).toFloat().coerceIn(0f, 100f) else 0f
+    val dashboardColumns = if (LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
     val categories = statistics?.categories.orEmpty().filter { it.fileCount > 0 }.sortedByDescending { it.bytes }
     val downloads = statistics?.files.orEmpty().filter {
         it.document.parentFile?.name.orEmpty().equals("Download", true) ||
@@ -395,8 +397,8 @@ internal fun AppDashboardPage(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Your files, at a glance", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Storage overview and quick access", style = MaterialTheme.typography.bodySmall,
+                Text("Your storage, clearly organized", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("A live overview of accessible locations, files and useful actions.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             androidx.compose.material3.IconButton(onClick = onRefresh) { Text("↻", style = MaterialTheme.typography.titleLarge) }
@@ -407,6 +409,7 @@ internal fun AppDashboardPage(
                     Text("💾", style = MaterialTheme.typography.headlineMedium)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text("Storage locations", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("${locations.size} location${if (locations.size == 1) "" else "s"} discovered", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(if (total > 0L) "${dashboardFormatSize(used)} used of ${dashboardFormatSize(total)}" else "Capacity details unavailable",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -420,13 +423,30 @@ internal fun AppDashboardPage(
                         Text("Free ${dashboardFormatSize(free)}", style = MaterialTheme.typography.labelSmall)
                     }
                 }
+                if (locations.isEmpty()) {
+                    Text("No storage locations are available yet. Refresh discovery or review Android storage access.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.TextButton(onClick = onRefresh) { Text("Refresh locations") }
+                }
                 locations.forEach { location ->
-                    Row(Modifier.fillMaxWidth().clickable { onOpenStorageLocation(location) }.padding(vertical = 3.dp),
+                    val locationStatus = when {
+                        location.needsUserGrant -> "Permission needed"
+                        !location.availabilityKnown -> "Status unknown"
+                        !location.mounted -> "Not connected"
+                        else -> "Available"
+                    }
+                    val capacity = if (location.totalBytes != null && location.freeBytes != null) {
+                        "${dashboardFormatSize(location.usedBytes ?: 0L)} used · ${dashboardFormatSize(location.freeBytes)} free"
+                    } else "Capacity unavailable"
+                    Row(Modifier.fillMaxWidth().clickable { onOpenStorageLocation(location) }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("▣", color = MaterialTheme.colorScheme.primary)
-                        Text(location.name, modifier = Modifier.weight(1f).padding(start = 9.dp), style = MaterialTheme.typography.bodyMedium)
-                        Text(location.usedBytes?.let { dashboardFormatSize(it) } ?: "Not scanned",
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.weight(1f).padding(start = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(location.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(locationStatus, style = MaterialTheme.typography.labelSmall,
+                                color = if (location.needsUserGrant || !location.mounted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(capacity, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -435,7 +455,7 @@ internal fun AppDashboardPage(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("STORAGE INSIGHTS", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            Text(if (statistics == null) "Awaiting scan" else "${statistics.scannedFiles} files · ${statistics.scannedFolders} folders",
+            Text(when { loading -> "Scanning accessible storage…"; statistics == null -> "Not scanned yet"; else -> "${statistics.scannedFiles} files · ${statistics.scannedFolders} folders" },
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (loading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -519,7 +539,7 @@ internal fun AppDashboardPage(
             subtitle = "Choose a category, then a file type",
             trailing = "Tap to explore"
         )
-        groups.chunked(2).forEach { rowItems ->
+        groups.chunked(dashboardColumns).forEach { rowItems ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 rowItems.forEach { group ->
                     val groupStats = categories.filter { it.category in group.categories }
@@ -538,10 +558,11 @@ internal fun AppDashboardPage(
                         }
                     }
                 }
-                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                repeat(dashboardColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
             }
         }
 
+        DashboardSectionHeader(title = "QUICK ACCESS", subtitle = "Jump directly to a common workspace", trailing = "Shortcuts")
         val quickTiles = listOf(
             Triple("Downloads", "⇩", AppDestination.STORAGE),
             Triple("Storage analysis", "◔", AppDestination.STORAGE),
@@ -550,7 +571,7 @@ internal fun AppDashboardPage(
             Triple("File sharing", "⇧", AppDestination.FILE_SHARE),
             Triple("Settings", "⚙", AppDestination.SETTINGS)
         )
-        quickTiles.chunked(2).forEach { rowItems ->
+        quickTiles.chunked(dashboardColumns).forEach { rowItems ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 rowItems.forEach { tile ->
                     Card(Modifier.weight(1f).clickable {
