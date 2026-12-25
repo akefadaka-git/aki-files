@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -37,7 +38,7 @@ class UniversalStorageDashboardM1Test {
         composeRule.onNodeWithText("Your storage, clearly organized").assertIsDisplayed()
         composeRule.onNodeWithText("No storage locations are available yet. Refresh discovery or review Android storage access.").assertIsDisplayed()
         composeRule.onNodeWithText("Storage analysis is not available yet").assertIsDisplayed()
-        composeRule.onNodeWithText("QUICK ACCESS").assertIsDisplayed()
+        composeRule.onNodeWithText("QUICK ACCESS").performScrollTo().assertIsDisplayed()
     }
 
     @Test
