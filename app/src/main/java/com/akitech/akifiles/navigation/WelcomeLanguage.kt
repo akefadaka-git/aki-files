@@ -6,6 +6,6 @@ enum class WelcomeLanguage(val preferenceValue: String) {
 
     companion object {
         fun fromPreference(value: String?): WelcomeLanguage =
-            values().firstOrNull { it.preferenceValue == value } ?: ENGLISH
+            values().firstOrNull { it.preferenceValue == value } ?: AMHARIC
     }
 }
