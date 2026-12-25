@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -164,24 +165,67 @@ internal fun AppShell(
 @Composable
 internal fun AppWelcomeScreen(
     storageAccessGranted: Boolean,
+    language: com.akitech.akifiles.navigation.WelcomeLanguage,
+    onLanguageChange: (com.akitech.akifiles.navigation.WelcomeLanguage) -> Unit,
     onRequestStorageAccess: () -> Unit,
     onContinue: () -> Unit
 ) {
     var step by remember { mutableStateOf(0) }
-    val titles = listOf("Welcome to Aki File", "A workspace built around your files", "Configure your access", "You're ready")
+    val am = language == com.akitech.akifiles.navigation.WelcomeLanguage.AMHARIC
+    val titles = if (am) listOf(
+        "AKI FILES እንኳን ደህና መጡ",
+        "ፋይሎችዎ በአንድ የሥራ ቦታ",
+        "የማከማቻ ፈቃድዎን ያዘጋጁ",
+        "ለመጀመር ዝግጁ ነዎት"
+    ) else listOf(
+        "Welcome to AKI FILES",
+        "One workspace for your files",
+        "Choose your storage access",
+        "You're ready to begin"
+    )
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "welcome-illustration")
+    val pulse by transition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            animation = androidx.compose.animation.core.tween(1500),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "welcome-pulse"
+    )
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 26.dp, vertical = 30.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Text(if (am) "ቋንቋ" else "Language", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(8.dp))
+                androidx.compose.material3.SingleChoiceSegmentedButtonRow {
+                    androidx.compose.material3.SegmentedButton(
+                        selected = language == com.akitech.akifiles.navigation.WelcomeLanguage.ENGLISH,
+                        onClick = { onLanguageChange(com.akitech.akifiles.navigation.WelcomeLanguage.ENGLISH) },
+                        shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                    ) { Text("English") }
+                    androidx.compose.material3.SegmentedButton(
+                        selected = language == com.akitech.akifiles.navigation.WelcomeLanguage.AMHARIC,
+                        onClick = { onLanguageChange(com.akitech.akifiles.navigation.WelcomeLanguage.AMHARIC) },
+                        shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                    ) { Text("አማርኛ") }
+                }
+            }
+            Spacer(Modifier.height(18.dp))
             val primary = MaterialTheme.colorScheme.primary
             val secondary = MaterialTheme.colorScheme.secondary
-            Canvas(Modifier.size(156.dp)) {
+            Canvas(Modifier.size(156.dp).graphicsLayer(scaleX = pulse, scaleY = pulse)) {
                 drawCircle(primary.copy(alpha = 0.10f), radius = size.minDimension * 0.48f)
                 drawCircle(primary.copy(alpha = 0.18f), radius = size.minDimension * 0.31f,
                     center = Offset(size.width * 0.38f, size.height * 0.40f))
                 drawCircle(secondary.copy(alpha = 0.25f), radius = size.minDimension * 0.15f,
+                    center = Offset(size.width * 0.66f, size.height * 0.64f))
+                drawCircle(primary.copy(alpha = 0.65f), radius = size.minDimension * 0.055f,
                     center = Offset(size.width * 0.66f, size.height * 0.64f))
             }
             Spacer(Modifier.height(18.dp))
@@ -189,63 +233,108 @@ internal fun AppWelcomeScreen(
             Spacer(Modifier.height(12.dp))
             when (step) {
                 0 -> {
-                    Text("A warm welcome. Your files, media and private workspace come together in one place.",
-                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Aki File works locally and keeps you in control of what is opened, moved or shared.",
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+                    Text(
+                        if (am) "የግል ፋይሎችዎን፣ ፎቶዎችዎን፣ ቪዲዮዎን እና ሰነዶችዎን በአንድ የተደራጀ ቦታ ያግኙ።" else "Keep your documents, photos, videos and everyday files together in one clear, organized workspace.",
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Card(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+                        Text(
+                            if (am) "የእርስዎ ፋይሎች በእርስዎ ቁጥጥር ሥር ናቸው። AKI FILES በመሣሪያዎ ላይ በአካባቢያዊ ሁኔታ ይሠራል፤ ምን እንደሚከፈት፣ እንደሚንቀሳቀስ ወይም እንደሚጋራ እርስዎ ይወስናሉ።"
+                            else "Your files stay under your control. AKI FILES works locally, and you decide what to open, organize, move or share.",
+                            Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                 }
                 1 -> {
-                    listOf(
-                        "Dashboard — a clear overview and quick access to your content.",
-                        "Storage — browse folders, search files and organize items.",
-                        "Vault — protect private files behind secure device authentication.",
-                        "File Share — prepare and transfer selected content with explicit control."
-                    ).forEach { item ->
-                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    val features = if (am) listOf(
+                        "⌂ ዳሽቦርድ — የማከማቻዎን አጠቃላይ ሁኔታ ይመልከቱ።",
+                        "▣ ማከማቻ — አቃፊዎችን ያስሱ፣ ይፈልጉ እና ያደራጁ።",
+                        "◆ ቫልት — የግል ፋይሎችን በመሣሪያዎ የደህንነት ማረጋገጫ ይጠብቁ።",
+                        "⇧ ፋይል ማጋራት — የሚጋሩትን ይምረጡ እና ይቆጣጠሩ።"
+                    ) else listOf(
+                        "⌂  Dashboard — see your storage overview and useful shortcuts.",
+                        "▣  Storage — browse folders, search and organize your files.",
+                        "◆  Vault — protect private files with your device's secure authentication.",
+                        "⇧  File Share — choose what you share and keep control of the handoff."
+                    )
+                    features.forEachIndexed { index, item ->
+                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            .clickable { step = 1 }) {
                             Text(item, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
                 2 -> {
                     Text(
-                        if (storageAccessGranted) "Storage access is available on this device."
-                        else "Aki File needs your approval for broad shared-storage access to provide full device browsing. You can continue with limited, user-selected folder access.",
-                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        if (storageAccessGranted) {
+                            if (am) "የጋራ ማከማቻ መዳረሻ በዚህ መሣሪያ ላይ አሁን ይገኛል።" else "Shared-storage access is available on this device."
+                        } else {
+                            if (am) "ሙሉ የመሣሪያ ማሰሻ ለማግኘት የAndroid ፈቃድዎን ይስጡ። ይህን ካልመረጡ በእርስዎ የሚመረጡ አቃፊዎች ብቻ መጠቀም ይችላሉ።"
+                            else "Grant Android's shared-storage access if you want broad device browsing. You can also continue with folders that you select yourself."
+                        }
                     )
                     Spacer(Modifier.height(16.dp))
                     if (storageAccessGranted) {
-                        Text("✓ Storage access ready", color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(if (am) "✓ የማከማቻ መዳረሻ ዝግጁ ነው" else "✓ Storage access is ready",
+                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     } else {
                         Button(onClick = onRequestStorageAccess, modifier = Modifier.fillMaxWidth()) {
-                            Text("Configure storage access")
+                            Text(if (am) "የማከማቻ ፈቃድ ያዘጋጁ" else "Configure storage access")
                         }
-                        Text("You can change this later in Settings. Aki File does not request unrelated permissions during setup.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (am) "ፈቃዱን በኋላ በSettings መቀየር ይችላሉ። ከዚህ ጋር ያልተያያዙ ፈቃዶችን አንጠይቅም።"
+                            else "You can change this later in Settings. Setup does not request unrelated permissions.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 else -> {
-                    Text("Setup is complete. Your Aki File dashboard is ready.",
-                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (storageAccessGranted) "Storage access: ready" else "Storage access: limited until you grant access",
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+                    Text(
+                        if (am) "ዝግጅቱ ተጠናቋል። የAKI FILES ዳሽቦርድዎ ለመጠቀም ዝግጁ ነው።"
+                        else "Setup is complete. Your AKI FILES dashboard is ready when you are.",
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        if (storageAccessGranted) {
+                            if (am) "የማከማቻ መዳረሻ፦ ዝግጁ" else "Storage access: ready"
+                        } else {
+                            if (am) "የማከማቻ መዳረሻ፦ እስኪፈቀድ ድረስ ውስን" else "Storage access: limited until granted"
+                        },
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp)
+                    )
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (step > 0) {
-                    TextButton(onClick = { step-- }, modifier = Modifier.weight(1f)) { Text("Back") }
+                    TextButton(onClick = { step-- }, modifier = Modifier.weight(1f)) {
+                        Text(if (am) "ተመለስ" else "Back")
+                    }
                 }
-                Button(
-                    onClick = { if (step < 3) step++ else onContinue() },
-                    modifier = Modifier.weight(2f)
-                ) {
-                    Text(if (step == 3) "Open dashboard" else if (step == 2 && !storageAccessGranted) "Continue with limited access" else "Continue")
+                Button(onClick = { if (step < 3) step++ else onContinue() }, modifier = Modifier.weight(2f)) {
+                    Text(
+                        when {
+                            step == 3 -> if (am) "ዳሽቦርዱን ክፈት" else "Open dashboard"
+                            step == 2 && !storageAccessGranted -> if (am) "በውስን መዳረሻ ቀጥል" else "Continue with limited access"
+                            else -> if (am) "ቀጥል" else "Continue"
+                        }
+                    )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Text("STEP ${step + 1} OF 4  ·  LOCAL-FIRST  ·  PRIVATE BY DESIGN",
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                repeat(4) { index ->
+                    Surface(
+                        Modifier.size(if (step == index) 10.dp else 7.dp).clickable { step = index },
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = if (step == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    ) {}
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                (if (am) "ደረጃ " else "STEP ") + (step + 1) + (if (am) " / 4  ·  በአካባቢያዊ ሁኔታ ይሠራል" else " OF 4  ·  LOCAL-FIRST"),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -259,6 +348,7 @@ internal fun AppDashboardPage(
     onRefresh: () -> Unit,
     onOpenCategory: (StorageCategory) -> Unit,
     onOpenStorageAnalysis: () -> Unit,
+    onOpenStorageLocation: (StorageLocation) -> Unit,
     onOpenRecentFile: (StorageStatisticsFile) -> Unit,
     onOpenWithFile: (StorageStatisticsFile) -> Unit
 ) {
@@ -333,7 +423,7 @@ internal fun AppDashboardPage(
                     }
                 }
                 locations.forEach { location ->
-                    Row(Modifier.fillMaxWidth().clickable { onNavigate(AppDestination.STORAGE) }.padding(vertical = 3.dp),
+                    Row(Modifier.fillMaxWidth().clickable { onOpenStorageLocation(location) }.padding(vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text("▣", color = MaterialTheme.colorScheme.primary)
                         Text(location.name, modifier = Modifier.weight(1f).padding(start = 9.dp), style = MaterialTheme.typography.bodyMedium)
