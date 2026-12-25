@@ -94,7 +94,7 @@ internal fun VaultDashboardPage(
                         color = MaterialTheme.colorScheme.primary
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterVertically, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text(if (unlocked) "◉" else "●", color = MaterialTheme.colorScheme.onPrimary,
                                     style = MaterialTheme.typography.headlineMedium)
                                 Text("AKI", color = MaterialTheme.colorScheme.onPrimary,
