@@ -13,6 +13,7 @@ import android.media.audiofx.Equalizer
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -86,6 +87,8 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.akitech.akifiles.MainActivity
 import com.akitech.akifiles.media.MusicPlaybackService
+import com.akitech.akifiles.media.Media3PlaybackEngine
+import com.akitech.akifiles.media.MediaPlaybackStatus
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.FileOpenRouter
 import kotlinx.coroutines.Dispatchers
@@ -99,13 +102,22 @@ fun MediaPlayerDialog(
     document: DocumentFile,
     isVideo: Boolean,
     onDismiss: () -> Unit,
-    onEnterPictureInPicture: () -> Unit = {}
+    onEnterPictureInPicture: () -> Unit = {},
+    isInPictureInPictureMode: Boolean = false
 ) {
     val context = LocalContext.current
     var controller by remember { mutableStateOf<MediaController?>(null) }
+    // Video is hosted in the Activity window, so system Back must explicitly close it.
+    BackHandler(enabled = isVideo && !isInPictureInPictureMode) {
+        controller?.stop()
+        controller?.clearMediaItems()
+        context.stopService(Intent(context, MusicPlaybackService::class.java))
+        onDismiss()
+    }
     var connectionError by remember { mutableStateOf<String?>(null) }
     var playbackError by remember(document.uri) { mutableStateOf<String?>(null) }
     var currentTrackName by remember(document.uri) { mutableStateOf(document.name ?: if (isVideo) "Video" else "Audio track") }
+    var localQueueNames by remember(document.uri) { mutableStateOf(emptyList<String>()) }
     var isPlaying by remember { mutableStateOf(false) }
     var duration by remember { mutableLongStateOf(0L) }
     var position by remember { mutableLongStateOf(0L) }
@@ -174,6 +186,8 @@ fun MediaPlayerDialog(
     }
 
     DisposableEffect(context) {
+        // Remove legacy URI-keyed resume records written by earlier versions.
+        context.getSharedPreferences("aki_media_resume", Context.MODE_PRIVATE).edit().clear().apply()
         val serviceIntent = Intent(context, MusicPlaybackService::class.java)
         val future = try {
             context.startService(serviceIntent)
@@ -193,6 +207,12 @@ fun MediaPlayerDialog(
             }, context.mainExecutor)
         }
         onDispose {
+            // Also cover system Back / parent dismissal, not only the close icon.
+            if (isVideo) {
+                controller?.stop()
+                controller?.clearMediaItems()
+                context.stopService(Intent(context, MusicPlaybackService::class.java))
+            }
             if (future != null) MediaController.releaseFuture(future)
             controller = null
         }
@@ -211,26 +231,51 @@ fun MediaPlayerDialog(
                 }.getOrNull()
                 siblings?.takeIf { files -> files.any { it.uri == document.uri } } ?: listOf(document)
             }
-            val mediaItems = queue.map { item ->
+            // Session-facing metadata is deliberately generic. Original filenames remain
+            // inside this local UI only and are never published to lock-screen/system surfaces.
+            localQueueNames = queue.map { it.name ?: if (isVideo) "Video" else "Audio track" }
+            val mediaItems = queue.mapIndexed { index, item ->
                 val metadata = MediaMetadata.Builder()
-                    .setTitle(item.name ?: if (isVideo) "Video" else "Audio track")
+                    .setTitle("Media")
+                    .setDisplayTitle("Media")
                     .setArtist("AKI FILES")
                     .build()
-                MediaItem.Builder().setUri(item.uri).setMediaMetadata(metadata).build()
+                MediaItem.Builder()
+                    .setMediaId("aki-session-item-" + index)
+                    .setUri(item.uri)
+                    .setMediaMetadata(metadata)
+                    .build()
             }
             val startIndex = queue.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
-            val resumePosition = context.getSharedPreferences("aki_media_resume", Context.MODE_PRIVATE)
-                .getLong(document.uri.toString(), 0L)
-            player.setMediaItems(mediaItems, startIndex, resumePosition.coerceAtLeast(0L))
+            // Do not persist source URIs or resume keys for media sessions.
+            player.setMediaItems(mediaItems, startIndex, 0L)
             player.prepare()
             player.play()
         } else if (player.playbackState == Player.STATE_IDLE) {
             player.prepare()
             player.play()
         }
-        currentTrackName = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: currentTrackName
+        currentTrackName = localQueueNames.getOrNull(player.currentMediaItemIndex) ?: (document.name ?: "Media")
         repeatEnabled = player.repeatMode == Player.REPEAT_MODE_ONE
         shuffleEnabled = player.shuffleModeEnabled
+    }
+
+    // The contract session wraps the connected MediaController; it never owns
+    // or releases the service's ExoPlayer.
+    val playbackEngine = remember(context) { Media3PlaybackEngine(context) }
+    DisposableEffect(controller, playbackEngine) {
+        val activeController = controller
+        if (activeController == null) return@DisposableEffect onDispose { }
+        val playbackSession = playbackEngine.createSession(activeController)
+        playbackSession.setListener { snapshot ->
+            isPlaying = snapshot.status == MediaPlaybackStatus.PLAYING
+            position = snapshot.positionMs
+            duration = snapshot.durationMs ?: 0L
+            if (snapshot.status == MediaPlaybackStatus.ERROR) {
+                playbackError = snapshot.errorMessage ?: "This media format could not be played on this device."
+            }
+        }
+        onDispose { playbackSession.close() }
     }
 
     DisposableEffect(controller) {
@@ -250,7 +295,7 @@ fun MediaPlayerDialog(
                 duration = player.duration.coerceAtLeast(0L)
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                currentTrackName = mediaItem?.mediaMetadata?.title?.toString() ?: currentTrackName
+                currentTrackName = localQueueNames.getOrNull(player.currentMediaItemIndex) ?: "Media"
             }
             override fun onRepeatModeChanged(repeatMode: Int) {
                 repeatEnabled = repeatMode == Player.REPEAT_MODE_ONE
@@ -275,12 +320,7 @@ fun MediaPlayerDialog(
             if (player != null && !seeking) {
                 position = player.currentPosition.coerceAtLeast(0L)
                 duration = player.duration.coerceAtLeast(0L)
-                val uri = player.currentMediaItem?.localConfiguration?.uri
-                if (uri != null && player.duration > 0L) {
-                    val savedPosition = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
-                    context.getSharedPreferences("aki_media_resume", Context.MODE_PRIVATE)
-                        .edit().putLong(uri.toString(), savedPosition).apply()
-                }
+                // Session progress remains in memory; source URI identifiers are not written to disk.
             }
             delay(1000)
         }
@@ -375,6 +415,43 @@ fun MediaPlayerDialog(
 
     val waveformColor = MaterialTheme.colorScheme.primary
 
+    val videoSurface: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier.fillMaxSize().pointerInput(controller, duration) {
+                detectTapGestures(onDoubleTap = { offset ->
+                    val player = controller ?: return@detectTapGestures
+                    val target = if (offset.x < size.width / 2f) {
+                        (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                    } else {
+                        (player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))
+                    }
+                    player.seekTo(target)
+                })
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        useController = false
+                        player = controller
+                        setResizeMode(videoResizeMode)
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    }
+                },
+                update = {
+                    it.player = controller
+                    it.setResizeMode(videoResizeMode)
+                }
+            )
+        }
+    }
+
     val playerContent: @Composable () -> Unit = {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -386,12 +463,28 @@ fun MediaPlayerDialog(
                         maxLines = 1
                     )
                     if (isVideo) {
-                        IconButton(onClick = { (context.findActivity() as? MainActivity)?.enterVideoPictureInPicture() ?: onEnterPictureInPicture() }) {
+                        IconButton(onClick = {
+                            val videoSize = controller?.videoSize
+                            val activity = context.findActivity() as? MainActivity
+                            if (activity != null) activity.enterVideoPictureInPicture(videoSize?.width ?: 0, videoSize?.height ?: 0)
+                            else onEnterPictureInPicture()
+                        }) {
                             Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Play video over other apps")
                         }
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close player; playback continues in background")
+                    IconButton(onClick = {
+                        if (isVideo) {
+                            // Video dismissal is a close operation, not a handoff to background audio.
+                            controller?.stop()
+                            controller?.clearMediaItems()
+                            context.stopService(Intent(context, MusicPlaybackService::class.java))
+                        }
+                        onDismiss()
+                    }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = if (isVideo) "Close video and stop playback" else "Close player; audio playback continues in background"
+                        )
                     }
                 }
 
@@ -403,40 +496,8 @@ fun MediaPlayerDialog(
                         }
                     }
                 } else if (isVideo) {
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxWidth()
-                            .pointerInput(controller, duration) {
-                                detectTapGestures(onDoubleTap = { offset ->
-                                    val player = controller ?: return@detectTapGestures
-                                    val target = if (offset.x < size.width / 2f) {
-                                        (player.currentPosition - 10_000L).coerceAtLeast(0L)
-                                    } else {
-                                        (player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))
-                                    }
-                                    player.seekTo(target)
-                                })
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        androidx.compose.ui.viewinterop.AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { viewContext ->
-                                PlayerView(viewContext).apply {
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                    useController = false
-                                    player = controller
-                                    setResizeMode(videoResizeMode)
-                                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                                }
-                            },
-                            update = {
-                                it.player = controller
-                                it.setResizeMode(videoResizeMode)
-                            }
-                        )
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        videoSurface()
                     }
                 } else {
                     Column(
@@ -774,8 +835,13 @@ fun MediaPlayerDialog(
         }
     }
     if (isVideo) {
-        // The video surface must belong to the Activity window for PiP to retain its picture.
-        Box(modifier = Modifier.fillMaxSize()) { playerContent() }
+        // PiP gets the video surface only; the full control layout would squeeze it
+        // into a small column and can make the picture appear to be audio-only.
+        if (isInPictureInPictureMode) {
+            videoSurface()
+        } else {
+            Box(modifier = Modifier.fillMaxSize()) { playerContent() }
+        }
     } else {
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             playerContent()

@@ -42,6 +42,19 @@ class VaultSecurityBoundaryTest {
     }
 
     @Test
+    fun importWithoutRecentAuthenticationIsDeniedBeforeCiphertextIsCommitted() = runBlocking {
+        val keys = MutableTestKeyProvider().apply { authorized = false }
+        val storage = VaultStorage(context, keys)
+
+        val result = storage.import(ByteArrayInputStream("must remain outside vault".toByteArray()))
+
+        assertTrue("Import must require a current authentication grant", result.isFailure)
+        assertTrue("Denied import must not create a visible vault item", storage.listItems().isEmpty())
+        assertTrue("Denied import must not leave a committed ciphertext file",
+            File(context.noBackupFilesDir, "aki-vault").listFiles().orEmpty().none { it.name.endsWith(".akv") })
+    }
+
+    @Test
     fun invalidatedKeyFailsClosedWithoutReleasingPlaintextOrDeletingCiphertext() = runBlocking {
         val keys = MutableTestKeyProvider()
         val storage = VaultStorage(context, keys)

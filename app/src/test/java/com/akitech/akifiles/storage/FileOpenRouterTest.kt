@@ -46,6 +46,16 @@ class FileOpenRouterTest {
     }
 
     @Test
+    fun genericMimeUsesExtensionForAndroidExternalFallback() {
+        val route = FileOpenRouter.resolve("application/octet-stream", "proposal.docx")
+        assertEquals(BuiltInViewer.EXTERNAL_APP, route.viewer)
+        assertEquals(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            route.effectiveMimeType
+        )
+    }
+
+    @Test
     fun marksImagesAndVideosAsGalleryEligible() {
         assertTrue(FileOpenRouter.resolve("image/jpeg", "photo.jpg").galleryEligible)
         assertTrue(FileOpenRouter.resolve("video/mp4", "clip.mp4").galleryEligible)

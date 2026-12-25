@@ -13,8 +13,24 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FontDownload
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Slideshow
+import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,11 +41,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.documentfile.provider.DocumentFile
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.FileOpenRouter
+import com.akitech.akifiles.storage.FileType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,7 +58,7 @@ private const val THUMBNAIL_MAX_PIXELS = 1_000_000L
 @Composable
 fun FileThumbnail(
     document: DocumentFile,
-    fallback: String,
+    fallback: FileType,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -126,7 +144,7 @@ fun FileThumbnail(
                 contentScale = ContentScale.Crop
             )
         } else {
-            Text(fallback, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+            FileTypeIcon(fallback, Modifier.fillMaxSize(0.62f))
         }
     }
 }
@@ -177,4 +195,33 @@ private fun decodeImageThumbnail(context: android.content.Context, uri: android.
     return context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
     }
+}
+
+
+@Composable
+fun FileTypeIcon(type: FileType, modifier: Modifier = Modifier) {
+    Icon(
+        imageVector = fileTypeIcon(type),
+        contentDescription = "${type.name.lowercase().replace('_', ' ')} file",
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+    )
+}
+
+private fun fileTypeIcon(type: FileType): ImageVector = when (type) {
+    FileType.DIRECTORY -> Icons.Filled.Folder
+    FileType.APK -> Icons.Filled.Android
+    FileType.ARCHIVE -> Icons.Filled.Archive
+    FileType.PDF -> Icons.Filled.PictureAsPdf
+    FileType.DOCUMENT -> Icons.Filled.Description
+    FileType.SPREADSHEET -> Icons.Filled.TableChart
+    FileType.PRESENTATION -> Icons.Filled.Slideshow
+    FileType.IMAGE -> Icons.Filled.Image
+    FileType.AUDIO -> Icons.Filled.MusicNote
+    FileType.VIDEO -> Icons.Filled.Movie
+    FileType.CODE -> Icons.Filled.Code
+    FileType.TEXT -> Icons.Filled.TextFields
+    FileType.FONT -> Icons.Filled.FontDownload
+    FileType.EBOOK -> Icons.Filled.MenuBook
+    FileType.UNKNOWN -> Icons.Filled.InsertDriveFile
 }

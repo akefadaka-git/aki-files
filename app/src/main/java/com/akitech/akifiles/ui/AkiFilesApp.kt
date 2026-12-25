@@ -2,6 +2,7 @@ package com.akitech.akifiles.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.util.Log
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -36,18 +37,25 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.documentfile.provider.DocumentFile
+import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
+import com.akitech.akifiles.navigation.AppDestination
+import com.akitech.akifiles.navigation.AppNavigationState
+import com.akitech.akifiles.ui.navigation.AppNavHost
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.DocumentOperations
 import com.akitech.akifiles.storage.FileOpenRouter
+import com.akitech.akifiles.storage.ExternalOpenStager
+import com.akitech.akifiles.storage.FileSearchPolicy
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageLocationKind
 import com.akitech.akifiles.storage.StorageLocationRegistry
 import com.akitech.akifiles.storage.StorageStatistics
 import com.akitech.akifiles.storage.StorageStatisticsScanner
 import com.akitech.akifiles.storage.StorageCategory
+import com.akitech.akifiles.storage.FileTypeResolver
 import com.akitech.akifiles.storage.DiscoveredFile
 import com.akitech.akifiles.storage.GlobalFileDiscovery
 import com.akitech.akifiles.ui.storage.StorageScreenState
@@ -55,8 +63,10 @@ import com.akitech.akifiles.vault.VaultBiometricAuthenticator
 import com.akitech.akifiles.vault.VaultKeyStore
 import com.akitech.akifiles.vault.VaultSession
 import com.akitech.akifiles.vault.VaultStorage
+import com.akitech.akifiles.vault.VaultSecurityPolicy
 import com.akitech.akifiles.vault.VaultItem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -84,7 +94,7 @@ private suspend fun <T> captureFailure(block: suspend () -> T): Result<T> =
 @OptIn(ExperimentalFoundationApi::class)
 @UnstableApi
 @Composable
-fun AkiFilesApp() {
+fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     val context = LocalContext.current
     val storageState = remember { StorageScreenState() }
     var storageLocations by remember { mutableStateOf(emptyList<StorageLocation>()) }
@@ -123,7 +133,13 @@ fun AkiFilesApp() {
             onDispose { }
         } else {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) locationRefreshKey++
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    locationRefreshKey++
+                } else if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                    // Lock immediately when the app leaves the foreground; the configured
+                    // in-foreground timeout never overrides this background security boundary.
+                    VaultSession.lock()
+                }
             }
             owner.lifecycle.addObserver(observer)
             onDispose { owner.lifecycle.removeObserver(observer) }
@@ -136,19 +152,30 @@ fun AkiFilesApp() {
     var groupMode by rememberSaveable { mutableStateOf(GroupMode.FOLDERS.name) }
     var filterMode by rememberSaveable { mutableStateOf(FilterMode.ALL.name) }
     var filterMenu by remember { mutableStateOf(false) }
+    var navigationState by rememberSaveable(stateSaver = AppNavigationState.Saver) {
+        val completed = context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+            .getBoolean("welcome_completed", false)
+        val initial = AppNavigationState.initial()
+        mutableStateOf(if (completed) initial.navigate(AppDestination.DASHBOARD) else initial)
+    }
     var aboutDialog by remember { mutableStateOf(false) }
+    var shareTarget by remember { mutableStateOf<DocumentFile?>(null) }
     val shareFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching {
-            val mime = context.contentResolver.getType(uri) ?: "*/*"
-            val send = Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri); clipData = android.content.ClipData.newUri(context.contentResolver, "Shared file", uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            context.startActivity(Intent.createChooser(send, "Share with"))
-        }.onFailure { android.widget.Toast.makeText(context, "Unable to share the selected file.", android.widget.Toast.LENGTH_LONG).show() }
+        if (uri != null) {
+            shareTarget = DocumentFile.fromSingleUri(context, uri)
+            navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
+        }
     }
     var welcomeCompleted by rememberSaveable {
         mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
             .getBoolean("welcome_completed", false))
     }
-    var activeDestinationName by remember { mutableStateOf(initialAppDestination().name) }
+    var welcomeLanguage by rememberSaveable {
+        mutableStateOf(com.akitech.akifiles.navigation.WelcomeLanguage.fromPreference(
+            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                .getString("welcome_language", null)
+        ))
+    }
     var viewMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
@@ -179,10 +206,37 @@ fun AkiFilesApp() {
     var migrationMessage by remember { mutableStateOf<String?>(null) }
     var vaultItems by remember { mutableStateOf(emptyList<VaultItem>()) }
     var showVaultBrowser by remember { mutableStateOf(false) }
+    val vaultPreferences = remember {
+        context.getSharedPreferences("aki_files_vault_preferences", android.content.Context.MODE_PRIVATE)
+    }
+    var vaultAutoLockSeconds by rememberSaveable {
+        mutableIntStateOf(VaultSecurityPolicy.normalizeAutoLockSeconds(
+            vaultPreferences.getInt("auto_lock_seconds", VaultSecurityPolicy.DEFAULT_AUTO_LOCK_SECONDS)
+        ))
+    }
+    var vaultLockMenuExpanded by remember { mutableStateOf(false) }
     var vaultDeleteTarget by remember { mutableStateOf<String?>(null) }
     var vaultExportTarget by remember { mutableStateOf<String?>(null) }
+    var vaultImportBusy by remember { mutableStateOf(false) }
+    var vaultImportMessage by remember { mutableStateOf<String?>(null) }
 
-    val activeDestination = AppDestination.valueOf(activeDestinationName)
+    val activeDestination = navigationState.current
+
+    // Prevent Android screenshots and recents thumbnails while the private Vault is active.
+    DisposableEffect(activeDestination, vaultUnlocked, showVaultBrowser) {
+        val activity = context as? android.app.Activity
+        val protectWindow = activeDestination == AppDestination.VAULT || showVaultBrowser
+        if (protectWindow) {
+            activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (protectWindow) {
+                activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
     val inStorage = activeDestination == AppDestination.STORAGE
     val backAction = resolveBackNavigationAction(
         overlayOpen = destinationBrowserVisible || deleteDialog || createDialog || renameTarget != null || propertiesTarget != null ||
@@ -232,16 +286,16 @@ fun AkiFilesApp() {
             }
             BackNavigationAction.EXIT_APP -> {
                 if (activeDestination != AppDestination.STORAGE) {
-                    activeDestinationName = AppDestination.STORAGE.name
+                    navigationState = navigationState.pop()
                 }
             }
         }
     }
 
-    LaunchedEffect(vaultUnlockCounter) {
+    LaunchedEffect(vaultUnlockCounter, vaultAutoLockSeconds) {
         if (vaultUnlockCounter > 0) {
             VaultSession.unlock()
-            delay(VaultKeyStore.AUTHENTICATION_WINDOW_SECONDS * 1000L)
+            delay(vaultAutoLockSeconds * 1000L)
             VaultSession.lock()
         }
     }
@@ -281,6 +335,32 @@ fun AkiFilesApp() {
             }
         }
         vaultExportTarget = null
+    }
+
+    val vaultImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                vaultImportBusy = true
+                vaultImportMessage = null
+                val results = withContext(Dispatchers.IO) {
+                    val storage = VaultStorage(context)
+                    val imported = uris.map { uri ->
+                        runCatching {
+                            val input = context.contentResolver.openInputStream(uri)
+                                ?: error("Android could not read the selected file.")
+                            input.use { storage.import(it).getOrThrow() }
+                        }
+                    }
+                    imported to runCatching { storage.listItems() }
+                }
+                val succeeded = results.first.count { it.isSuccess }
+                val failed = results.first.size - succeeded
+                results.second.onSuccess { vaultItems = it }
+                    .onFailure { vaultError = it.message ?: "The Vault could not be refreshed." }
+                vaultImportMessage = "$succeeded file(s) encrypted and added; $failed failed. Original files were not changed."
+                vaultImportBusy = false
+            }
+        }
     }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -390,9 +470,9 @@ fun AkiFilesApp() {
     }
 
 
-    LaunchedEffect(activeDestinationName, rootUri, refreshKey, locationRefreshKey) {
-        if (activeDestinationName == AppDestination.DASHBOARD.name) {
-            val scanRoot = currentDocument ?: storageLocations.firstOrNull {
+    LaunchedEffect(activeDestination, rootUri, refreshKey, locationRefreshKey) {
+        if (activeDestination == AppDestination.DASHBOARD) {
+            val scanRoot = storageLocations.firstOrNull {
                 it.kind == StorageLocationKind.INTERNAL && it.root != null && !it.needsUserGrant
             }?.root
             if (scanRoot != null) {
@@ -440,17 +520,36 @@ fun AkiFilesApp() {
 
     if (!welcomeCompleted) {
         AppWelcomeScreen(
+            storageAccessGranted = allFilesAccessGranted,
+            language = welcomeLanguage,
+            onLanguageChange = { selected ->
+                welcomeLanguage = selected
+                context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                    .edit().putString("welcome_language", selected.preferenceValue).apply()
+            },
+            onRequestStorageAccess = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                        data = Uri.parse("package:" + context.packageName)
+                    }
+                    runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                        errorMessage = "Storage permission settings could not be opened."
+                    }
+                }
+            },
             onContinue = {
                 context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
                     .edit().putBoolean("welcome_completed", true).apply()
                 welcomeCompleted = true
+                navigationState = AppNavigationState.initial().navigate(AppDestination.DASHBOARD)
             }
         )
         return
     }
 
     val selected = entries.filter { it.uri in selectedUris }
-    val filtered = entries.filter { it.name.orEmpty().contains(searchQuery, ignoreCase = true) && matchesFilter(it, FilterMode.valueOf(filterMode)) }
+    val activeFilter = if (FileSearchPolicy.shouldApplyBrowserFilter(searchQuery)) FilterMode.valueOf(filterMode) else FilterMode.ALL
+    val filtered = entries.filter { FileSearchPolicy.matchesName(it.name, searchQuery) && matchesFilter(it, activeFilter) }
     val sorted = filtered.sortedWith(when (SortMode.valueOf(sortMode)) {
         SortMode.NAME -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
         SortMode.TYPE -> compareBy<DocumentFile> { !it.isDirectory }.thenBy { fileType(it).lowercase(Locale.ROOT) }.thenBy { it.name.orEmpty().lowercase(Locale.ROOT) }
@@ -583,15 +682,7 @@ fun AkiFilesApp() {
     }
 
     if (aboutDialog) {
-        AlertDialog(onDismissRequest = { aboutDialog = false }, title = { Text("About AKI FILES") }, text = {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(AppIdentity.NAME, fontWeight = FontWeight.Bold)
-                Text(AppIdentity.TAGLINE)
-                Text("A private-first file workspace with local storage access, encrypted secure storage and built-in file experiences.")
-                Text("Your files remain in storage locations you explicitly select. AI organization features are advisory and require your confirmation for actions.")
-                Text("Version 0.1.0  •  Aki Tech PLC")
-            }
-        }, confirmButton = { TextButton(onClick = { aboutDialog = false }) { Text("Close") } })
+        AboutAkiFilesDialog(onDismiss = { aboutDialog = false })
     }
 
     if (showVaultBrowser && vaultUnlocked) {
@@ -625,7 +716,13 @@ fun AkiFilesApp() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text("Close") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    showVaultBrowser = false
+                    VaultSession.lock()
+                }) { Text("Lock vault") }
+            }
         )
     }
 
@@ -677,7 +774,7 @@ fun AkiFilesApp() {
     AppShell(
         destination = activeDestination,
         onDestinationSelected = { destination ->
-            activeDestinationName = destination.name
+            navigationState = navigationState.navigate(destination)
             selectedUris.clear()
             globalDiscoveryVisible = false
             selectedAnalysisCategory = null
@@ -758,7 +855,7 @@ fun AkiFilesApp() {
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                             singleLine = true,
                             label = { Text("Search files and folders") },
                             leadingIcon = { Text("⌕") },
@@ -771,10 +868,11 @@ fun AkiFilesApp() {
             }
         } else null
     ) { padding ->
-        when (activeDestination) {
+        AppNavHost(navigationState) { hostDestination ->
+            when (hostDestination) {
             AppDestination.DASHBOARD -> Box(Modifier.fillMaxSize().padding(padding)) {
                 AppDashboardPage(
-                    onNavigate = { destination -> activeDestinationName = destination.name },
+                    onNavigate = { destination -> navigationState = navigationState.navigate(destination) },
                     locations = storageLocations,
                     statistics = storageStats,
                     loading = dashboardLoading,
@@ -783,13 +881,52 @@ fun AkiFilesApp() {
                         selectedAnalysisCategory = category
                         rootUri = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }?.rootUri
                         statsVisible = true
-                        activeDestinationName = AppDestination.STORAGE.name
+                        navigationState = navigationState.returnToStorage()
                     },
                     onOpenStorageAnalysis = {
                         selectedAnalysisCategory = null
                         rootUri = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }?.rootUri
                         statsVisible = true
-                        activeDestinationName = AppDestination.STORAGE.name
+                        navigationState = navigationState.returnToStorage()
+                    },
+                    onOpenStorageLocation = { location ->
+                        navigationState = navigationState.returnToStorage()
+                        selectedAnalysisCategory = null
+                        statsVisible = false
+                        globalDiscoveryVisible = false
+                        selectedUris.clear()
+                        when (com.akitech.akifiles.navigation.DashboardStorageNavigationPolicy.resolve(
+                            hasRoot = location.root != null,
+                            hasRootUri = location.rootUri != null,
+                            mounted = location.mounted,
+                            needsUserGrant = location.needsUserGrant,
+                            isInternal = location.kind == StorageLocationKind.INTERNAL,
+                            requiresAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+                            allFilesAccessGranted = allFilesAccessGranted
+                        )) {
+                            com.akitech.akifiles.navigation.DashboardStorageAction.OPEN_ROOT -> {
+                                rootUri = location.rootUri
+                                errorMessage = null
+                            }
+                            com.akitech.akifiles.navigation.DashboardStorageAction.REQUEST_ALL_FILES_ACCESS -> {
+                                rootUri = location.rootUri
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                    data = Uri.parse("package:" + context.packageName)
+                                }
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                }
+                            }
+                            com.akitech.akifiles.navigation.DashboardStorageAction.PICK_FOLDER -> {
+                                rootUri = null
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Select the root folder for " + location.name + " to open this location.",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                                folderPicker.launch(null)
+                            }
+                        }
                     },
                     onOpenRecentFile = { file ->
                         when (FileOpenRouter.resolve(file.document.type, file.document.name).viewer) {
@@ -802,10 +939,10 @@ fun AkiFilesApp() {
                                 gallery = images.ifEmpty { listOf(file.document) }
                                 galleryIndex = gallery.indexOfFirst { it.uri == file.document.uri }.coerceAtLeast(0)
                             }
-                            else -> openWithDocument(context, file.document)
+                            else -> openWithDocument(context, file.document, scope)
                         }
                     },
-                    onOpenWithFile = { file -> openWithDocument(context, file.document) }
+                    onOpenWithFile = { file -> openWithDocument(context, file.document, scope) }
                 )
             }
             AppDestination.STORAGE -> Column(
@@ -823,7 +960,7 @@ fun AkiFilesApp() {
                     onRefresh = { refreshKey++ },
                     onCopy = { pendingMove = false; destinationBrowserVisible = true },
                     onMove = { pendingMove = true; destinationBrowserVisible = true },
-                    onOpen = { item -> openDocument(context, item.document) }
+                    onOpen = { item -> openDocument(context, item.document, scope) }
                 )
             } else if (rootUri == null) {
                 if (statsVisible) {
@@ -833,7 +970,7 @@ fun AkiFilesApp() {
                             category = selectedAnalysisCategory!!,
                             files = storageStats!!.files,
                             onBack = { selectedAnalysisCategory = null },
-                            onOpen = { openDocument(context, it) }
+                            onOpen = { openDocument(context, it, scope) }
                         )
                     } else StorageStatisticsPanel(
                         locationName = statsLocationName,
@@ -905,7 +1042,7 @@ fun AkiFilesApp() {
                         category = selectedAnalysisCategory!!,
                         files = storageStats!!.files,
                         onBack = { selectedAnalysisCategory = null },
-                        onOpen = { openDocument(context, it) }
+                        onOpen = { openDocument(context, it, scope) }
                     )
                 } else StorageStatisticsPanel(
                     locationName = statsLocationName,
@@ -933,42 +1070,28 @@ fun AkiFilesApp() {
                     ) {
                         Text(selected.size.toString() + " selected", style = MaterialTheme.typography.labelSmall)
                         TextButton(onClick = { selectedUris.clear() }) { Text("× Cancel") }
-                        TextButton(enabled = selected.size == 1 && !selected.single().isDirectory, onClick = {
-                            val item = selected.single()
-                            runCatching {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = item.type ?: "*/*"
-                                    putExtra(Intent.EXTRA_STREAM, item.uri)
-                                    clipData = android.content.ClipData.newUri(context.contentResolver, item.name, item.uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Share file"))
-                            }.onFailure { android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show() }
+                        TextButton(enabled = selected.size == 1, onClick = {
+                            shareTarget = selected.singleOrNull()
+                            navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                         }) { Text("Share") }
                         TextButton(onClick = { pendingMove = false; destinationBrowserVisible = true }) { Text("Copy") }
                         TextButton(onClick = { pendingMove = true; destinationBrowserVisible = true }) { Text("Move") }
                         TextButton(
-                            enabled = selected.isNotEmpty() && selected.none { it.isDirectory },
+                            enabled = selected.isNotEmpty(),
                             onClick = {
                                 if (!vaultUnlocked) {
-                                    vaultError = "Unlock Secure Folder before moving files into it."
+                                    vaultError = "Unlock Secure Folder before moving files or folders into it."
                                 } else {
                                     val sources = (entries + globalFiles.map { it.document }).distinctBy { it.uri }.filter { it.uri in selectedUris }
                                     scope.launch {
                                         var moved = 0
+                                        var originalsRetained = 0
                                         var failures = 0
                                         sources.forEach { source ->
-                                            val imported = withContext(Dispatchers.IO) {
-                                                runCatching {
-                                                    val input = context.contentResolver.openInputStream(source.uri)
-                                                        ?: error("Could not read " + (source.name ?: "selected file"))
-                                                    VaultStorage(context).import(input).getOrThrow()
-                                                }
-                                            }
-                                            if (imported.isSuccess) {
-                                                val deletion = DocumentOperations.delete(source)
-                                                if (deletion.isSuccess) moved++ else failures++
-                                            } else failures++
+                                            val imported = importDocumentToVault(context, source)
+                                            imported.onSuccess { originalsDeleted ->
+                                                if (originalsDeleted) moved++ else originalsRetained++
+                                            }.onFailure { failures++ }
                                         }
                                         selectedUris.clear()
                                         refreshKey++
@@ -979,7 +1102,8 @@ fun AkiFilesApp() {
                                             .onFailure { vaultError = it.message ?: "The Secure Folder could not be refreshed." }
                                         android.widget.Toast.makeText(
                                             context,
-                                            moved.toString() + " file(s) moved into Secure Folder; " + failures.toString() + " item(s) need attention.",
+                                            moved.toString() + " item(s) moved; " + originalsRetained.toString() +
+                                                " encrypted copy/copies created but source(s) remain; " + failures.toString() + " import(s) failed.",
                                             android.widget.Toast.LENGTH_LONG
                                         ).show()
                                     }
@@ -1012,44 +1136,28 @@ fun AkiFilesApp() {
                                         pendingMove = action == "Move"
                                         destinationBrowserVisible = true
                                     }
-                                    "Share" -> runCatching {
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = document.type ?: "*/*"
-                                            putExtra(Intent.EXTRA_STREAM, document.uri)
-                                            clipData = android.content.ClipData.newUri(context.contentResolver, document.name, document.uri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        context.startActivity(Intent.createChooser(intent, "Share file"))
-                                    }.onFailure {
-                                        android.widget.Toast.makeText(context, "Unable to share this item.", android.widget.Toast.LENGTH_LONG).show()
+                                    "Share" -> {
+                                        shareTarget = document
+                                        navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                                     }
                                     "Rename" -> { renameTarget = document; renameValue = document.name.orEmpty() }
                                     "Delete" -> { selectedUris.clear(); selectedUris.add(document.uri); deleteDialog = true }
                                     "Details" -> propertiesTarget = document
-                                    "Open with" -> openWithDocument(context, document)
+                                    "Open with" -> openWithDocument(context, document, scope)
                                     "Add to Vault" -> {
                                         if (!vaultUnlocked) {
-                                            vaultError = "Unlock Secure Folder before moving files into it."
-                                        } else if (document.isDirectory) {
-                                            vaultError = "Add folders to Vault is not supported yet."
+                                            vaultError = "Unlock Secure Folder before moving files or folders into it."
                                         } else {
                                             scope.launch {
-                                                val imported = withContext(Dispatchers.IO) {
-                                                    runCatching {
-                                                        val input = context.contentResolver.openInputStream(document.uri)
-                                                            ?: error("Could not read " + (document.name ?: "selected file"))
-                                                        input.use { VaultStorage(context).import(it).getOrThrow() }
-                                                    }
-                                                }
-                                                if (imported.isSuccess) {
-                                                    val deletion = DocumentOperations.delete(document)
-                                                    if (deletion.isSuccess) {
+                                                val imported = importDocumentToVault(context, document)
+                                                imported.onSuccess { originalsDeleted ->
+                                                    if (originalsDeleted) {
                                                         android.widget.Toast.makeText(context, "Item moved into Secure Folder.", android.widget.Toast.LENGTH_LONG).show()
                                                     } else {
-                                                        vaultError = "The item was imported, but the original could not be deleted. Both copies were retained."
+                                                        vaultError = "The encrypted copy was created, but the source could not be fully deleted. The original remains accessible."
                                                     }
-                                                } else {
-                                                    vaultError = imported.exceptionOrNull()?.message ?: "Vault import failed."
+                                                }.onFailure {
+                                                    vaultError = it.message ?: "Vault import failed; the source was retained."
                                                 }
                                                 refreshKey++
                                             }
@@ -1077,7 +1185,7 @@ fun AkiFilesApp() {
                                             gallery = images.ifEmpty { listOf(document) }
                                             galleryIndex = gallery.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
                                         }
-                                        else -> openDocument(context, document)
+                                        else -> openDocument(context, document, scope)
                                     }
                                 }
                             }
@@ -1087,55 +1195,149 @@ fun AkiFilesApp() {
             }
 
             }
-            AppDestination.VAULT -> Column(
-                Modifier.fillMaxSize().padding(padding).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Text("Secure Folder", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("Your encrypted private storage. Vault access is protected by device authentication.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (vaultUnlocked) {
-                    Button(onClick = { showVaultBrowser = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open Secure Folder")
-                    }
-                    if (legacyAvailable) OutlinedButton(onClick = { migrationDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Migrate existing vault items")
-                    }
-                    Text("${vaultItems.size} encrypted item(s)", style = MaterialTheme.typography.labelLarge)
-                } else {
-                    Button(onClick = {
-                        val host = context as? FragmentActivity
-                        if (host == null) vaultError = "Secure authentication is unavailable."
-                        else {
-                            vaultError = null
-                            VaultBiometricAuthenticator(host).authenticate { result ->
-                                result.onSuccess { vaultUnlockCounter++ }
-                                    .onFailure { vaultError = it.message ?: "Authentication was not completed." }
-                            }
+            AppDestination.VAULT -> VaultDashboardPage(
+                contentPadding = padding,
+                unlocked = vaultUnlocked,
+                itemCount = vaultItems.size,
+                autoLockSeconds = vaultAutoLockSeconds,
+                importBusy = vaultImportBusy,
+                importMessage = vaultImportMessage,
+                errorMessage = vaultError,
+                migrationMessage = migrationMessage,
+                migrationBusy = migrationBusy,
+                legacyAvailable = legacyAvailable,
+                onUnlock = {
+                    val host = context as? FragmentActivity
+                    if (host == null) vaultError = "Secure authentication is unavailable."
+                    else {
+                        vaultError = null
+                        VaultBiometricAuthenticator(host).authenticate { result ->
+                            result.onSuccess { vaultUnlockCounter++ }
+                                .onFailure { vaultError = it.message ?: "Authentication was not completed." }
                         }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Unlock Secure Folder") }
-                }
-                vaultError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (migrationBusy) CircularProgressIndicator()
-            }
-            AppDestination.ANALYSIS -> DeviceIntelligencePage(padding)
-            AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
+                    }
+                },
+                onOpenVault = { showVaultBrowser = true },
+                onImport = { vaultImportPicker.launch(arrayOf("*/*")) },
+                onLock = {
+                    VaultSession.lock()
+                    showVaultBrowser = false
+                },
+                onAutoLockChanged = { seconds ->
+                    vaultAutoLockSeconds = seconds
+                    vaultPreferences.edit().putInt("auto_lock_seconds", seconds).apply()
+                },
+                onMigrate = { migrationDialog = true }
+            )
+            AppDestination.ANALYSIS -> AnalysisWorkspacePage(
+                contentPadding = padding,
+                locations = storageLocations,
+                currentFolder = currentDocument,
+                onOpenFile = { file ->
+                    when (FileOpenRouter.resolve(file.type, file.name).viewer) {
+                        BuiltInViewer.TEXT -> textViewer = file
+                        BuiltInViewer.PDF -> pdfViewer = file
+                        BuiltInViewer.AUDIO -> { mediaViewer = file; mediaIsVideo = false }
+                        BuiltInViewer.VIDEO -> { mediaViewer = file; mediaIsVideo = true }
+                        BuiltInViewer.IMAGE -> { gallery = listOf(file); galleryIndex = 0 }
+                        else -> openWithDocument(context, file, scope)
+                    }
+                },
+                onOpenStorage = { navigationState = navigationState.returnToStorage() }
+            )
+            AppDestination.FILE_SHARE -> FileSharePage(
+                selectedDocument = shareTarget,
+                onChooseFile = { shareFilePicker.launch(arrayOf("*/*")) },
+                onShareWithAndroid = { document -> shareDocumentWithAndroid(context, document) },
+                onClearSelection = { shareTarget = null },
+                onOpenStorage = { navigationState = navigationState.returnToStorage() },
+                contentPadding = padding
+            )
             AppDestination.SETTINGS -> SettingsPage(viewMode, itemScale, sortMode, groupMode, filterMode, allFilesAccessGranted,
                 { viewMode = it }, { itemScale = it }, { sortMode = it }, { groupMode = it }, { filterMode = it },
                 { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply { data = Uri.parse("package:" + context.packageName) }
                     allFilesAccessSettings.launch(intent)
                 } }, { aboutDialog = true }, padding)
-            AppDestination.HELP -> HelpPage({ activeDestinationName = AppDestination.STORAGE.name }, { activeDestinationName = AppDestination.VAULT.name },
-                { activeDestinationName = AppDestination.SETTINGS.name }, { activeDestinationName = AppDestination.FILE_SHARE.name }, padding)
+            AppDestination.HELP -> HelpPage({ navigationState = navigationState.returnToStorage() }, { navigationState = navigationState.navigate(AppDestination.VAULT) },
+                { navigationState = navigationState.navigate(AppDestination.SETTINGS) }, { navigationState = navigationState.navigate(AppDestination.FILE_SHARE) }, padding)
+            }
         }
     }
 
     textViewer?.let { TextReaderDialog(document = it, onDismiss = { textViewer = null }) }
     pdfViewer?.let { PdfReaderDialog(document = it, onDismiss = { pdfViewer = null }) }
-    mediaViewer?.let { MediaPlayerDialog(document = it, isVideo = mediaIsVideo, onDismiss = { mediaViewer = null }) }
+    mediaViewer?.let { MediaPlayerDialog(document = it, isVideo = mediaIsVideo, onDismiss = { mediaViewer = null }, isInPictureInPictureMode = isInPictureInPictureMode) }
     if (gallery.isNotEmpty()) ImageViewerDialog(images = gallery, startIndex = galleryIndex, onDismiss = { gallery = emptyList() })
+}
+
+private suspend fun importDocumentToVault(
+    context: android.content.Context,
+    document: DocumentFile
+): Result<Boolean> = withContext(Dispatchers.IO) {
+    runCatching {
+        val vault = VaultStorage(context)
+        if (!document.isDirectory) {
+            val input = context.contentResolver.openInputStream(document.uri)
+                ?: error("Could not read " + (document.name ?: "selected file"))
+            input.use { vault.import(it).getOrThrow() }
+        } else {
+            val input = java.io.PipedInputStream(64 * 1024)
+            val output = java.io.PipedOutputStream(input)
+            val writerFailure = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+            val writer = Thread({
+                try {
+                    java.util.zip.ZipOutputStream(output).use { zip ->
+                        var count = 0
+                        fun add(node: DocumentFile, parent: String, depth: Int) {
+                            require(depth <= 40) { "The folder exceeds the safe nesting depth." }
+                            count++
+                            require(count <= 150_000) { "The folder contains too many entries for one Vault import." }
+                            val name = (node.name ?: "unnamed").replace('/', '_').replace('\\', '_')
+                            val entryName = parent + name + if (node.isDirectory) "/" else ""
+                            if (node.isDirectory) {
+                                zip.putNextEntry(java.util.zip.ZipEntry(entryName))
+                                zip.closeEntry()
+                                node.listFiles().forEach { child -> add(child, entryName, depth + 1) }
+                            } else {
+                                zip.putNextEntry(java.util.zip.ZipEntry(entryName))
+                                val source = context.contentResolver.openInputStream(node.uri)
+                                    ?: error("Could not read a file while archiving the selected folder.")
+                                source.use { it.copyTo(zip) }
+                                zip.closeEntry()
+                            }
+                        }
+                        add(document, "", 0)
+                    }
+                } catch (failure: Throwable) {
+                    writerFailure.set(failure)
+                    runCatching { output.close() }
+                }
+            }, "aki-vault-folder-import").apply { isDaemon = true }
+            writer.start()
+            var importedId: String? = null
+            try {
+                importedId = vault.import(input).getOrThrow()
+            } finally {
+                runCatching { input.close() }
+                writer.join()
+            }
+            writerFailure.get()?.let { failure ->
+                importedId?.let { runCatching { vault.delete(it) } }
+                throw java.io.IOException("Folder archive failed; the original folder was retained.", failure)
+            }
+            check(importedId != null) { "The encrypted folder archive was not committed." }
+        }
+        fun deleteTree(node: DocumentFile): Boolean {
+            if (node.isDirectory) {
+                val children = runCatching { node.listFiles().toList() }.getOrElse { return false }
+                val childrenDeleted = children.map { deleteTree(it) }.all { it }
+                if (!childrenDeleted) return false
+            }
+            return runCatching { node.delete() }.getOrDefault(false)
+        }
+        deleteTree(document)
+    }
 }
 
 @Composable
@@ -1169,7 +1371,7 @@ private fun FileContextMenu(
             DropdownMenuItem(text = { Text("Rename") }, onClick = { perform("Rename") })
             DropdownMenuItem(text = { Text("Delete") }, onClick = { perform("Delete") })
             DropdownMenuItem(text = { Text("Details") }, onClick = { perform("Details") })
-            DropdownMenuItem(text = { Text("Add to Vault") }, enabled = !document.isDirectory, onClick = { perform("Add to Vault") })
+            DropdownMenuItem(text = { Text("Add to Vault") }, enabled = true, onClick = { perform("Add to Vault") })
             Divider()
             DropdownMenuItem(text = { Text("Compress — coming soon") }, enabled = false, onClick = {})
             DropdownMenuItem(text = { Text("Extract — coming soon") }, enabled = false, onClick = {})
@@ -1254,7 +1456,7 @@ private fun FileTile(doc: DocumentFile, selected: Boolean, selectionMode: Boolea
             }
             FileThumbnail(
                 document = doc,
-                fallback = fileIcon(doc),
+                fallback = FileTypeResolver.resolve(doc.type, doc.name, doc.isDirectory),
                 modifier = Modifier.size(width = (scale.iconSize * 2.5f).dp, height = (scale.iconSize * 2.1f).dp)
             )
             Text(doc.name ?: "Unnamed", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1270,7 +1472,7 @@ private fun FileRow(doc: DocumentFile, selected: Boolean, selectionMode: Boolean
     var contextMenuExpanded by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = if (scale == ItemScale.SMALL) 6.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            FileThumbnail(document = doc, fallback = fileIcon(doc), modifier = Modifier.size((scale.iconSize + 18).dp))
+            FileThumbnail(document = doc, fallback = FileTypeResolver.resolve(doc.type, doc.name, doc.isDirectory), modifier = Modifier.size((scale.iconSize + 18).dp))
             Column(Modifier.weight(1f)) {
                 Text(doc.name ?: "Unnamed", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (doc.isDirectory) "Folder" else fileType(doc) + "  •  " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1288,7 +1490,7 @@ private fun FileContentCard(doc: DocumentFile, selected: Boolean, selectionMode:
     var contextMenuExpanded by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth().combinedClickable(onClick = { onOpen(doc) }, onLongClick = { contextMenuExpanded = true }), shape = RoundedCornerShape(18.dp), color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FileThumbnail(document = doc, fallback = fileIcon(doc), modifier = Modifier.size(64.dp))
+            FileThumbnail(document = doc, fallback = FileTypeResolver.resolve(doc.type, doc.name, doc.isDirectory), modifier = Modifier.size(64.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(doc.name ?: "Unnamed", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (doc.isDirectory) "Folder" else fileType(doc) + " • " + formatSize(doc.length()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1500,6 +1702,7 @@ private fun StorageStatisticsPanel(
     onOpenCategory: (StorageCategory) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1579,7 +1782,7 @@ private fun StorageStatisticsPanel(
             }
             Text("LARGEST FILES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             statistics.files.sortedByDescending { it.sizeBytes }.take(10).forEach { item ->
-                Row(Modifier.fillMaxWidth().clickable { openDocument(context, item.document) }.padding(vertical = 6.dp),
+                Row(Modifier.fillMaxWidth().clickable { openDocument(context, item.document, scope) }.padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(item.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
@@ -1632,36 +1835,6 @@ private fun EmptyState(title: String, message: String, action: String, onAction:
     }
 }
 
-private fun fileIcon(doc: DocumentFile): String {
-    val name = doc.name.orEmpty().lowercase(Locale.ROOT)
-    if (doc.isDirectory) return when (name) {
-        "dcim", "pictures", "photos", "images" -> "🖼️"
-        "movies", "videos" -> "🎬"
-        "music", "audio", "sounds" -> "🎵"
-        "documents", "docs" -> "📚"
-        "downloads" -> "📥"
-        "android" -> "🤖"
-        "backups", "backup" -> "🗄️"
-        "secure", "vault", "secure folder" -> "🔒"
-        "archives", "compressed" -> "🗜️"
-        else -> "📁"
-    }
-    val type = doc.type.orEmpty().lowercase(Locale.ROOT)
-    return when {
-        type.startsWith("image/") || name.matches(Regex(".*\\.(png|jpe?g|gif|webp|heic|bmp)$")) -> "🖼️"
-        type.startsWith("video/") || name.matches(Regex(".*\\.(mp4|mkv|mov|avi|webm)$")) -> "🎬"
-        type.startsWith("audio/") || name.matches(Regex(".*\\.(mp3|wav|aac|flac|ogg|m4a)$")) -> "🎵"
-        type == "application/pdf" || name.endsWith(".pdf") -> "📕"
-        name.matches(Regex(".*\\.(doc|docx|odt|rtf)$")) -> "📝"
-        name.matches(Regex(".*\\.(xls|xlsx|csv)$")) -> "📊"
-        name.matches(Regex(".*\\.(ppt|pptx)$")) -> "📽️"
-        name.matches(Regex(".*\\.(zip|rar|7z|tar|gz)$")) -> "🗜️"
-        name.matches(Regex(".*\\.(kt|java|py|js|ts|html|css|json|xml)$")) -> "💻"
-        type.startsWith("text/") -> "📄"
-        else -> "📦"
-    }
-}
-
 private fun matchesFilter(doc: DocumentFile, filter: FilterMode): Boolean {
     if (filter == FilterMode.ALL) return true
     if (filter == FilterMode.FOLDERS) return doc.isDirectory
@@ -1711,49 +1884,66 @@ private fun dateBucket(timestamp: Long): String {
     }
 }
 
-private fun openDocument(context: android.content.Context, document: DocumentFile) =
-    launchExternalViewer(context, document, chooser = false)
+private fun openDocument(
+    context: android.content.Context,
+    document: DocumentFile,
+    scope: CoroutineScope
+) = launchExternalViewer(context, document, chooser = false, scope = scope)
 
-private fun openWithDocument(context: android.content.Context, document: DocumentFile) =
-    launchExternalViewer(context, document, chooser = true)
+private fun openWithDocument(
+    context: android.content.Context,
+    document: DocumentFile,
+    scope: CoroutineScope
+) = launchExternalViewer(context, document, chooser = true, scope = scope)
 
 private fun launchExternalViewer(
     context: android.content.Context,
     document: DocumentFile,
-    chooser: Boolean
+    chooser: Boolean,
+    scope: CoroutineScope
 ) {
-    val resolverMime = runCatching { context.contentResolver.getType(document.uri) }.getOrNull()
-        ?.takeIf { it.isNotBlank() && it != "*/*" && it != "application/octet-stream" }
-    val route = FileOpenRouter.resolve(resolverMime ?: document.type, document.name)
-    val mime = resolverMime ?: route.effectiveMimeType ?: "*/*"
-
-    fun viewIntent(type: String) = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(document.uri, type)
-        addCategory(Intent.CATEGORY_DEFAULT)
-        clipData = android.content.ClipData.newUri(context.contentResolver, document.name ?: "File", document.uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-
-    try {
-        val intent = viewIntent(mime)
-        // Let Android's resolver enumerate compatible apps; package visibility
-        // can make a preliminary query return an incomplete or empty result.
-        val launchIntent = if (chooser) Intent.createChooser(intent, "Open with").apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipData = intent.clipData
-        } else intent
-        context.startActivity(launchIntent)
-    } catch (exception: Exception) {
-        val message = when (exception) {
-            is ActivityNotFoundException -> if (chooser) {
-                "No installed app can open this file. Install a compatible app or choose another file type."
-            } else {
-                "No installed app can open this file type. Use Open with to choose another app."
+    scope.launch {
+        var stagedFile: java.io.File? = null
+        try {
+            val staged = withContext(Dispatchers.IO) {
+                ExternalOpenStager.stage(context, document)
             }
-            is SecurityException -> "Android could not grant access to this file. Reopen the storage location and try again."
-            else -> "This file could not be opened by an installed app. The file has not been changed."
+            stagedFile = staged.file
+            val targetIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(staged.uri, staged.mimeType)
+                addCategory(Intent.CATEGORY_DEFAULT)
+                clipData = android.content.ClipData.newUri(
+                    context.contentResolver,
+                    staged.displayName,
+                    staged.uri
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val launchIntent = if (chooser) {
+                Intent.createChooser(targetIntent, "Open with").apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    clipData = targetIntent.clipData
+                }
+            } else {
+                targetIntent
+            }
+            context.startActivity(launchIntent)
+        } catch (cancelled: CancellationException) {
+            stagedFile?.delete()
+            throw cancelled
+        } catch (exception: Exception) {
+            stagedFile?.delete()
+            Log.e("AkiFiles.OpenWith", "Unable to stage or launch external document", exception)
+            val message = when (exception) {
+                is ActivityNotFoundException ->
+                    "No installed app can open this file type. Install a compatible app and try again."
+                is SecurityException ->
+                    "AKI FILES could not read this file. Reopen its folder or grant access, then try again."
+                else ->
+                    "AKI FILES could not prepare this file for an external app. Check that the file is accessible and try again."
+            }
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
         }
-        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
@@ -1841,15 +2031,124 @@ private fun StorageAnalysisPage(
 }
 @Composable private fun AnalysisMetric(label: String, value: String, modifier: Modifier = Modifier) { Card(modifier) { Column(Modifier.padding(10.dp)) { Text(label, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1) } } }
 @Composable
-private fun FileSharePage(onChooseFile: () -> Unit, onOpenStorage: () -> Unit, contentPadding: PaddingValues) {
+private fun FileSharePage(
+    selectedDocument: DocumentFile?,
+    onChooseFile: () -> Unit,
+    onShareWithAndroid: (DocumentFile) -> Unit,
+    onClearSelection: () -> Unit,
+    onOpenStorage: () -> Unit,
+    contentPadding: PaddingValues
+) {
     Column(Modifier.fillMaxSize().padding(contentPadding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Share a file", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Select a file and Android opens the system share sheet for installed apps and sharing services.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = onChooseFile, modifier = Modifier.fillMaxWidth()) { Text("Choose file to share") }
+        Text("AKI File Share", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Prepare a file or folder in AKI File Share, then choose whether to hand it to Android's installed sharing apps.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onChooseFile, modifier = Modifier.fillMaxWidth()) { Text("Add file to share workspace") }
+        selectedDocument?.let { document ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(document.name ?: "Selected item", fontWeight = FontWeight.SemiBold)
+                    Text(if (document.isDirectory) "Folder · ${runCatching { document.listFiles().size }.getOrDefault(0)} immediate item(s)" else document.type ?: "File",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { onShareWithAndroid(document) }, modifier = Modifier.fillMaxWidth()) { Text("Share with Android apps") }
+                    TextButton(onClick = onClearSelection) { Text("Remove from workspace") }
+                }
+            }
+        } ?: Text("No item selected. Add a file here or open Storage and choose Share from an item's actions.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Browse files in Storage") }
-        Text("AKI FILES grants temporary read access to the selected item. The receiving app or service controls delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("AKI File Share is the in-app preparation workspace. Android Share remains available as the external handoff; receiving apps control delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+private fun shareDocumentWithAndroid(context: android.content.Context, document: DocumentFile) {
+    try {
+        val children = if (document.isDirectory) document.listFiles().filterNot { it.isDirectory } else listOf(document)
+        if (children.isEmpty()) {
+            android.widget.Toast.makeText(context, "This folder has no shareable files. Choose files inside it instead.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val uris = ArrayList(children.map { it.uri })
+        val mimeTypes = children.mapNotNull { it.type }.distinct()
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply { type = children.first().type ?: "*/*"; putExtra(Intent.EXTRA_STREAM, uris.first()) }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply { type = mimeTypes.singleOrNull() ?: "*/*"; putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris) }
+        }.apply {
+            clipData = android.content.ClipData.newUri(context.contentResolver, document.name ?: "Shared item", uris.first()).also { clip ->
+                uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share with Android apps"))
+    } catch (error: ActivityNotFoundException) {
+        android.widget.Toast.makeText(context, "No compatible sharing app is installed.", android.widget.Toast.LENGTH_LONG).show()
+    } catch (error: SecurityException) {
+        android.widget.Toast.makeText(context, "Android could not grant access to this item. Reopen its storage location and try again.", android.widget.Toast.LENGTH_LONG).show()
+    } catch (error: Exception) {
+        android.widget.Toast.makeText(context, "The selected item could not be prepared for sharing.", android.widget.Toast.LENGTH_LONG).show()
+    }
+}
+@Composable
+private fun AboutAkiFilesDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("About AKI FILES") },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(AppIdentity.NAME, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(AppIdentity.TAGLINE, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("A private-first file workspace for storage, file management, secure Vault access and intelligent media experiences.")
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("DEVELOPED BY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("Akefa Ayele Daka", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("+251916546488")
+                        Text("akefadaka@gmail.com")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:+251916546488")))
+                                }.onFailure {
+                                    android.widget.Toast.makeText(context, "No phone app is available.", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("Call") }
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:akefadaka@gmail.com")))
+                                }.onFailure {
+                                    android.widget.Toast.makeText(context, "No email app is available.", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("Email") }
+                        }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("AKI MEDIA PLAYER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("A shared, offline-first media experience for images, animated images, video and audio. The media core is being designed for both AKI FILES integration and a future standalone AKI Media Player app.")
+                        Text("Playback and viewing remain local. Optional AI assistance is separate and must use an authorized, consent-based IROKA connection.")
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("PRIVACY & SECURITY", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Storage access follows Android permissions and user-selected locations. Vault content remains private and is not included in public media indexing, persistent queues or AI requests by default.")
+                    }
+                }
+                Text("Version 0.1.0  •  Aki Tech PLC", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
 @Composable
 private fun SettingsPage(viewMode: String, itemScale: String, sortMode: String, groupMode: String, filterMode: String, allFilesAccessGranted: Boolean,
     onViewMode: (String) -> Unit, onItemScale: (String) -> Unit, onSortMode: (String) -> Unit, onGroupMode: (String) -> Unit, onFilterMode: (String) -> Unit,

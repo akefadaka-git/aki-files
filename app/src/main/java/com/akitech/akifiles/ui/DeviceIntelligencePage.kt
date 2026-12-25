@@ -42,7 +42,10 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-internal fun DeviceIntelligencePage(contentPadding: PaddingValues) {
+internal fun DeviceIntelligencePage(
+    contentPadding: PaddingValues,
+    enableInternalScroll: Boolean = true
+) {
     val context = LocalContext.current
     val lifecycleOwner = context as? LifecycleOwner
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -74,7 +77,9 @@ internal fun DeviceIntelligencePage(contentPadding: PaddingValues) {
     }
 
     Column(
-        Modifier.fillMaxWidth().padding(contentPadding).verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxWidth().padding(contentPadding)
+            .then(if (enableInternalScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

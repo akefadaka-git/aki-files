@@ -18,6 +18,14 @@ class VaultStorageTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    fun productionAesKeyMetadataCanBeReadThroughAndroidKeyStoreSecretKeyFactory() {
+        val key = VaultKeyStore.getOrCreateKey()
+
+        assertTrue("The production vault key must be AES", key.algorithm.equals("AES", ignoreCase = true))
+        assertTrue("The existing production key must remain discoverable", VaultKeyStore.getExistingKey() != null)
+    }
+
+    @Test
     fun productionVaultKeyRequiresRecentUserAuthentication() {
         val spec = VaultKeyStore.buildKeySpec()
 
@@ -42,6 +50,7 @@ class VaultStorageTest {
         storage.export(id, restored).getOrThrow()
 
         assertArrayEquals(payload, restored.toByteArray())
+        assertNoPlaintextExportStaging()
         assertTrue(storage.delete(id).isSuccess)
     }
 
@@ -75,7 +84,13 @@ class VaultStorageTest {
 
         assertTrue(result.isFailure)
         assertTrue(output.size() == 0)
+        assertNoPlaintextExportStaging()
         assertFalse(storage.delete(id).isFailure)
+    }
+
+    private fun assertNoPlaintextExportStaging() {
+        val directory = java.io.File(context.noBackupFilesDir, "aki-vault")
+        assertTrue(directory.listFiles().orEmpty().none { it.name.startsWith(".export-") })
     }
 
     @Test

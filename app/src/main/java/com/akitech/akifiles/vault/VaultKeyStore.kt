@@ -4,7 +4,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
-import java.security.KeyFactory
+import javax.crypto.SecretKeyFactory
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -21,9 +21,9 @@ internal object VaultKeyStore : VaultKeyProvider {
     override fun getExistingKey(): SecretKey? {
         val store = KeyStore.getInstance(STORE).apply { load(null) }
         val existing = store.getKey(CURRENT_ALIAS, null) as? SecretKey ?: return null
-        val info = KeyFactory.getInstance(existing.algorithm, STORE)
-            .getKeySpec(existing, KeyInfo::class.java)
-        check(info.isUserAuthenticationRequired) {
+        val info = SecretKeyFactory.getInstance(existing.algorithm, STORE)
+            .getKeySpec(existing, KeyInfo::class.java) as KeyInfo
+        check(info.isUserAuthenticationRequired()) {
             "The current vault key does not enforce user authentication."
         }
         return existing
