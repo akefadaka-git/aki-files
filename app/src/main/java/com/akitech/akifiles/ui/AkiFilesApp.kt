@@ -2,6 +2,7 @@ package com.akitech.akifiles.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.util.Log
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -36,6 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.documentfile.provider.DocumentFile
+import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
@@ -45,6 +47,7 @@ import com.akitech.akifiles.ui.navigation.AppNavHost
 import com.akitech.akifiles.storage.BuiltInViewer
 import com.akitech.akifiles.storage.DocumentOperations
 import com.akitech.akifiles.storage.FileOpenRouter
+import com.akitech.akifiles.storage.ExternalOpenStager
 import com.akitech.akifiles.storage.FileSearchPolicy
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageLocationKind
@@ -63,6 +66,7 @@ import com.akitech.akifiles.vault.VaultStorage
 import com.akitech.akifiles.vault.VaultSecurityPolicy
 import com.akitech.akifiles.vault.VaultItem
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -884,10 +888,10 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                 gallery = images.ifEmpty { listOf(file.document) }
                                 galleryIndex = gallery.indexOfFirst { it.uri == file.document.uri }.coerceAtLeast(0)
                             }
-                            else -> openWithDocument(context, file.document)
+                            else -> openWithDocument(context, file.document, scope)
                         }
                     },
-                    onOpenWithFile = { file -> openWithDocument(context, file.document) }
+                    onOpenWithFile = { file -> openWithDocument(context, file.document, scope) }
                 )
             }
             AppDestination.STORAGE -> Column(
@@ -905,7 +909,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                     onRefresh = { refreshKey++ },
                     onCopy = { pendingMove = false; destinationBrowserVisible = true },
                     onMove = { pendingMove = true; destinationBrowserVisible = true },
-                    onOpen = { item -> openDocument(context, item.document) }
+                    onOpen = { item -> openDocument(context, item.document, scope) }
                 )
             } else if (rootUri == null) {
                 if (statsVisible) {
@@ -915,7 +919,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                             category = selectedAnalysisCategory!!,
                             files = storageStats!!.files,
                             onBack = { selectedAnalysisCategory = null },
-                            onOpen = { openDocument(context, it) }
+                            onOpen = { openDocument(context, it, scope) }
                         )
                     } else StorageStatisticsPanel(
                         locationName = statsLocationName,
@@ -987,7 +991,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         category = selectedAnalysisCategory!!,
                         files = storageStats!!.files,
                         onBack = { selectedAnalysisCategory = null },
-                        onOpen = { openDocument(context, it) }
+                        onOpen = { openDocument(context, it, scope) }
                     )
                 } else StorageStatisticsPanel(
                     locationName = statsLocationName,
@@ -1088,7 +1092,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                     "Rename" -> { renameTarget = document; renameValue = document.name.orEmpty() }
                                     "Delete" -> { selectedUris.clear(); selectedUris.add(document.uri); deleteDialog = true }
                                     "Details" -> propertiesTarget = document
-                                    "Open with" -> openWithDocument(context, document)
+                                    "Open with" -> openWithDocument(context, document, scope)
                                     "Add to Vault" -> {
                                         if (!vaultUnlocked) {
                                             vaultError = "Unlock Secure Folder before moving files or folders into it."
@@ -1130,7 +1134,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                             gallery = images.ifEmpty { listOf(document) }
                                             galleryIndex = gallery.indexOfFirst { it.uri == document.uri }.coerceAtLeast(0)
                                         }
-                                        else -> openDocument(context, document)
+                                        else -> openDocument(context, document, scope)
                                     }
                                 }
                             }
@@ -1185,7 +1189,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         BuiltInViewer.AUDIO -> { mediaViewer = file; mediaIsVideo = false }
                         BuiltInViewer.VIDEO -> { mediaViewer = file; mediaIsVideo = true }
                         BuiltInViewer.IMAGE -> { gallery = listOf(file); galleryIndex = 0 }
-                        else -> openWithDocument(context, file)
+                        else -> openWithDocument(context, file, scope)
                     }
                 },
                 onOpenStorage = { navigationState = navigationState.returnToStorage() }
@@ -1726,7 +1730,7 @@ private fun StorageStatisticsPanel(
             }
             Text("LARGEST FILES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             statistics.files.sortedByDescending { it.sizeBytes }.take(10).forEach { item ->
-                Row(Modifier.fillMaxWidth().clickable { openDocument(context, item.document) }.padding(vertical = 6.dp),
+                Row(Modifier.fillMaxWidth().clickable { openDocument(context, item.document, scope) }.padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(item.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
@@ -1828,49 +1832,66 @@ private fun dateBucket(timestamp: Long): String {
     }
 }
 
-private fun openDocument(context: android.content.Context, document: DocumentFile) =
-    launchExternalViewer(context, document, chooser = true)
+private fun openDocument(
+    context: android.content.Context,
+    document: DocumentFile,
+    scope: CoroutineScope
+) = launchExternalViewer(context, document, chooser = false, scope = scope)
 
-private fun openWithDocument(context: android.content.Context, document: DocumentFile) =
-    launchExternalViewer(context, document, chooser = true)
+private fun openWithDocument(
+    context: android.content.Context,
+    document: DocumentFile,
+    scope: CoroutineScope
+) = launchExternalViewer(context, document, chooser = true, scope = scope)
 
 private fun launchExternalViewer(
     context: android.content.Context,
     document: DocumentFile,
-    chooser: Boolean
+    chooser: Boolean,
+    scope: CoroutineScope
 ) {
-    val resolverMime = runCatching { context.contentResolver.getType(document.uri) }.getOrNull()
-        ?.takeIf { it.isNotBlank() && it != "*/*" && it != "application/octet-stream" }
-    val route = FileOpenRouter.resolve(resolverMime ?: document.type, document.name)
-    val mime = resolverMime ?: route.effectiveMimeType ?: "*/*"
-
-    fun viewIntent(type: String) = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(document.uri, type)
-        addCategory(Intent.CATEGORY_DEFAULT)
-        clipData = android.content.ClipData.newUri(context.contentResolver, document.name ?: "File", document.uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-
-    try {
-        val intent = viewIntent(mime)
-        // Let Android's resolver enumerate compatible apps; package visibility
-        // can make a preliminary query return an incomplete or empty result.
-        val launchIntent = if (chooser) Intent.createChooser(intent, "Open with").apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            clipData = intent.clipData
-        } else intent
-        context.startActivity(launchIntent)
-    } catch (exception: Exception) {
-        val message = when (exception) {
-            is ActivityNotFoundException -> if (chooser) {
-                "No installed app can open this file. Install a compatible app or choose another file type."
-            } else {
-                "No installed app can open this file type. Use Open with to choose another app."
+    scope.launch {
+        var stagedFile: java.io.File? = null
+        try {
+            val staged = withContext(Dispatchers.IO) {
+                ExternalOpenStager.stage(context, document)
             }
-            is SecurityException -> "Android could not grant access to this file. Reopen the storage location and try again."
-            else -> "This file could not be opened by an installed app. The file has not been changed."
+            stagedFile = staged.file
+            val targetIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(staged.uri, staged.mimeType)
+                addCategory(Intent.CATEGORY_DEFAULT)
+                clipData = android.content.ClipData.newUri(
+                    context.contentResolver,
+                    staged.displayName,
+                    staged.uri
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val launchIntent = if (chooser) {
+                Intent.createChooser(targetIntent, "Open with").apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    clipData = targetIntent.clipData
+                }
+            } else {
+                targetIntent
+            }
+            context.startActivity(launchIntent)
+        } catch (cancelled: CancellationException) {
+            stagedFile?.delete()
+            throw cancelled
+        } catch (exception: Exception) {
+            stagedFile?.delete()
+            Log.e("AkiFiles.OpenWith", "Unable to stage or launch external document", exception)
+            val message = when (exception) {
+                is ActivityNotFoundException ->
+                    "No installed app can open this file type. Install a compatible app and try again."
+                is SecurityException ->
+                    "AKI FILES could not read this file. Reopen its folder or grant access, then try again."
+                else ->
+                    "AKI FILES could not prepare this file for an external app. Check that the file is accessible and try again."
+            }
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
         }
-        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
