@@ -1140,76 +1140,40 @@ fun AkiFilesApp() {
             }
 
             }
-            AppDestination.VAULT -> Column(
-                Modifier.fillMaxSize().padding(padding).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Text("Secure Folder", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("Your encrypted private storage. Vault access is protected by device authentication.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (vaultUnlocked) {
-                    Button(onClick = { showVaultBrowser = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Open Secure Folder")
-                    }
-                    Button(
-                        onClick = { vaultImportPicker.launch(arrayOf("*/*")) },
-                        enabled = !vaultImportBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (vaultImportBusy) "Adding files…" else "Add files to Vault")
-                    }
-                    vaultImportMessage?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    OutlinedButton(onClick = {
-                        VaultSession.lock()
-                        showVaultBrowser = false
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Lock now")
-                    }
-                    Box {
-                        OutlinedButton(onClick = { vaultLockMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Auto-lock while open · ${vaultAutoLockSeconds}s")
-                        }
-                        DropdownMenu(
-                            expanded = vaultLockMenuExpanded,
-                            onDismissRequest = { vaultLockMenuExpanded = false }
-                        ) {
-                            listOf(5, 15, 30).forEach { seconds ->
-                                DropdownMenuItem(
-                                    text = { Text("${seconds} seconds" + if (vaultAutoLockSeconds == seconds) " ✓" else "") },
-                                    onClick = {
-                                        vaultAutoLockSeconds = seconds
-                                        vaultPreferences.edit().putInt("auto_lock_seconds", seconds).apply()
-                                        vaultLockMenuExpanded = false
-                                    }
-                                )
-                            }
+            AppDestination.VAULT -> VaultDashboardPage(
+                contentPadding = padding,
+                unlocked = vaultUnlocked,
+                itemCount = vaultItems.size,
+                autoLockSeconds = vaultAutoLockSeconds,
+                importBusy = vaultImportBusy,
+                importMessage = vaultImportMessage,
+                errorMessage = vaultError,
+                migrationMessage = migrationMessage,
+                migrationBusy = migrationBusy,
+                legacyAvailable = legacyAvailable,
+                onUnlock = {
+                    val host = context as? FragmentActivity
+                    if (host == null) vaultError = "Secure authentication is unavailable."
+                    else {
+                        vaultError = null
+                        VaultBiometricAuthenticator(host).authenticate { result ->
+                            result.onSuccess { vaultUnlockCounter++ }
+                                .onFailure { vaultError = it.message ?: "Authentication was not completed." }
                         }
                     }
-                    Text("Vault locks immediately when AKI FILES leaves the foreground. The in-app timeout is capped by the Android Keystore authentication window.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (legacyAvailable) OutlinedButton(onClick = { migrationDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Migrate existing vault items")
-                    }
-                    Text("${vaultItems.size} encrypted item(s)", style = MaterialTheme.typography.labelLarge)
-                } else {
-                    Button(onClick = {
-                        val host = context as? FragmentActivity
-                        if (host == null) vaultError = "Secure authentication is unavailable."
-                        else {
-                            vaultError = null
-                            VaultBiometricAuthenticator(host).authenticate { result ->
-                                result.onSuccess { vaultUnlockCounter++ }
-                                    .onFailure { vaultError = it.message ?: "Authentication was not completed." }
-                            }
-                        }
-                    }, modifier = Modifier.fillMaxWidth()) { Text("Unlock Secure Folder") }
-                }
-                vaultError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (migrationBusy) CircularProgressIndicator()
-            }
+                },
+                onOpenVault = { showVaultBrowser = true },
+                onImport = { vaultImportPicker.launch(arrayOf("*/*")) },
+                onLock = {
+                    VaultSession.lock()
+                    showVaultBrowser = false
+                },
+                onAutoLockChanged = { seconds ->
+                    vaultAutoLockSeconds = seconds
+                    vaultPreferences.edit().putInt("auto_lock_seconds", seconds).apply()
+                },
+                onMigrate = { migrationDialog = true }
+            )
             AppDestination.ANALYSIS -> AnalysisWorkspacePage(
                 contentPadding = padding,
                 locations = storageLocations,
