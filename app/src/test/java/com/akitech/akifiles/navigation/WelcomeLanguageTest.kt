@@ -15,6 +15,13 @@ class WelcomeLanguageTest {
     }
 
     @Test
+    fun eachLanguageRoundTripsThroughItsStoredPreferenceValue() {
+        WelcomeLanguage.values().forEach { language ->
+            assertEquals(language, WelcomeLanguage.fromPreference(language.preferenceValue))
+        }
+    }
+
+    @Test
     fun unknownPreferenceFallsBackSafely() {
         assertEquals(WelcomeLanguage.AMHARIC, WelcomeLanguage.fromPreference("xx"))
     }
