@@ -256,9 +256,8 @@ internal fun AppWelcomeScreen(
                         "◆  Vault — protect private files with your device's secure authentication.",
                         "⇧  File Share — choose what you share and keep control of the handoff."
                     )
-                    features.forEachIndexed { index, item ->
-                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                            ) {
+                    features.forEach { item ->
+                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             Text(item, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
