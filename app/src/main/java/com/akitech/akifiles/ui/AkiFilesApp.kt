@@ -909,6 +909,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                 errorMessage = null
                             }
                             com.akitech.akifiles.navigation.DashboardStorageAction.REQUEST_ALL_FILES_ACCESS -> {
+                                rootUri = location.rootUri
                                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
                                     data = Uri.parse("package:" + context.packageName)
                                 }
@@ -917,6 +918,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                 }
                             }
                             com.akitech.akifiles.navigation.DashboardStorageAction.PICK_FOLDER -> {
+                                rootUri = null
                                 android.widget.Toast.makeText(
                                     context,
                                     "Select the root folder for " + location.name + " to open this location.",
