@@ -148,7 +148,12 @@ fun AkiFilesApp() {
     var groupMode by rememberSaveable { mutableStateOf(GroupMode.FOLDERS.name) }
     var filterMode by rememberSaveable { mutableStateOf(FilterMode.ALL.name) }
     var filterMenu by remember { mutableStateOf(false) }
-    var navigationState by rememberSaveable(stateSaver = AppNavigationState.Saver) { mutableStateOf(AppNavigationState.initial()) }
+    var navigationState by rememberSaveable(stateSaver = AppNavigationState.Saver) {
+        val completed = context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+            .getBoolean("welcome_completed", false)
+        val initial = AppNavigationState.initial()
+        mutableStateOf(if (completed) initial.navigate(AppDestination.DASHBOARD) else initial)
+    }
     var aboutDialog by remember { mutableStateOf(false) }
     var shareTarget by remember { mutableStateOf<DocumentFile?>(null) }
     val shareFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -505,10 +510,22 @@ fun AkiFilesApp() {
 
     if (!welcomeCompleted) {
         AppWelcomeScreen(
+            storageAccessGranted = allFilesAccessGranted,
+            onRequestStorageAccess = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                        data = Uri.parse("package:" + context.packageName)
+                    }
+                    runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                        errorMessage = "Storage permission settings could not be opened."
+                    }
+                }
+            },
             onContinue = {
                 context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
                     .edit().putBoolean("welcome_completed", true).apply()
                 welcomeCompleted = true
+                navigationState = AppNavigationState.initial().navigate(AppDestination.DASHBOARD)
             }
         )
         return

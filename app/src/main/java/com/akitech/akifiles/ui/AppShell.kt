@@ -162,35 +162,93 @@ internal fun AppShell(
 }
 
 @Composable
-internal fun AppWelcomeScreen(onContinue: () -> Unit) {
+internal fun AppWelcomeScreen(
+    storageAccessGranted: Boolean,
+    onRequestStorageAccess: () -> Unit,
+    onContinue: () -> Unit
+) {
+    var step by remember { mutableStateOf(0) }
+    val titles = listOf("Welcome to Aki File", "A workspace built around your files", "Configure your access", "You're ready")
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 26.dp, vertical = 30.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
             val primary = MaterialTheme.colorScheme.primary
             val secondary = MaterialTheme.colorScheme.secondary
-            Canvas(Modifier.size(184.dp)) {
+            Canvas(Modifier.size(156.dp)) {
                 drawCircle(primary.copy(alpha = 0.10f), radius = size.minDimension * 0.48f)
                 drawCircle(primary.copy(alpha = 0.18f), radius = size.minDimension * 0.31f,
                     center = Offset(size.width * 0.38f, size.height * 0.40f))
                 drawCircle(secondary.copy(alpha = 0.25f), radius = size.minDimension * 0.15f,
                     center = Offset(size.width * 0.66f, size.height * 0.64f))
             }
-            Spacer(Modifier.height(22.dp))
-            Text(AppIdentity.NAME, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.ExtraBold)
-            Text("Everything you need to manage your files.", style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(18.dp))
+            Text(titles[step], style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(12.dp))
-            Text("Browse folders, find documents and media, organize your storage, and protect private items in your Secure Folder. Choose what to open, move, or share — you stay in control.",
-                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(28.dp))
-            Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Open AKI FILES") }
-            Spacer(Modifier.height(14.dp))
-            Text("LOCAL-FIRST  ·  PRIVATE BY DESIGN", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            when (step) {
+                0 -> {
+                    Text("A warm welcome. Your files, media and private workspace come together in one place.",
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Aki File works locally and keeps you in control of what is opened, moved or shared.",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+                }
+                1 -> {
+                    listOf(
+                        "Dashboard — a clear overview and quick access to your content.",
+                        "Storage — browse folders, search files and organize items.",
+                        "Vault — protect private files behind secure device authentication.",
+                        "File Share — prepare and transfer selected content with explicit control."
+                    ).forEach { item ->
+                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(item, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                2 -> {
+                    Text(
+                        if (storageAccessGranted) "Storage access is available on this device."
+                        else "Aki File needs your approval for broad shared-storage access to provide full device browsing. You can continue with limited, user-selected folder access.",
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    if (storageAccessGranted) {
+                        Text("✓ Storage access ready", color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Button(onClick = onRequestStorageAccess, modifier = Modifier.fillMaxWidth()) {
+                            Text("Configure storage access")
+                        }
+                        Text("You can change this later in Settings. Aki File does not request unrelated permissions during setup.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                else -> {
+                    Text("Setup is complete. Your Aki File dashboard is ready.",
+                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (storageAccessGranted) "Storage access: ready" else "Storage access: limited until you grant access",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (step > 0) {
+                    TextButton(onClick = { step-- }, modifier = Modifier.weight(1f)) { Text("Back") }
+                }
+                Button(
+                    onClick = { if (step < 3) step++ else onContinue() },
+                    modifier = Modifier.weight(2f)
+                ) {
+                    Text(if (step == 3) "Open dashboard" else if (step == 2 && !storageAccessGranted) "Continue with limited access" else "Continue")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("STEP ${step + 1} OF 4  ·  LOCAL-FIRST  ·  PRIVATE BY DESIGN",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
-
 @Composable
 
 internal fun AppDashboardPage(
