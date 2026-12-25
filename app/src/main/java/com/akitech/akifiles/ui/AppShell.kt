@@ -67,6 +67,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -203,17 +204,15 @@ internal fun AppWelcomeScreen(
                 Text(if (am) "ቋንቋ" else "Language", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(8.dp))
-                androidx.compose.material3.SingleChoiceSegmentedButtonRow {
-                    androidx.compose.material3.SegmentedButton(
-                        selected = language == com.akitech.akifiles.navigation.WelcomeLanguage.ENGLISH,
-                        onClick = { onLanguageChange(com.akitech.akifiles.navigation.WelcomeLanguage.ENGLISH) },
-                        shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    ) { Text("English") }
-                    androidx.compose.material3.SegmentedButton(
-                        selected = language == com.akitech.akifiles.navigation.WelcomeLanguage.AMHARIC,
-                        onClick = { onLanguageChange(com.akitech.akifiles.navigation.WelcomeLanguage.AMHARIC) },
-                        shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                    ) { Text("አማርኛ") }
+                if (language == com.akitech.akifiles.navigation.WelcomeLanguage.ENGLISH) {
+                    Button(onClick = { onLanguageChange(com.akitech.akifiles.navigation.WelcomeLanguage.ENGLISH) }) { Text("English") }
+                } else {
+                    TextButton(onClick = { onLanguageChange(com.akitech.akifiles.navigation.WelcomeLanguage.ENGLISH) }) { Text("English") }
+                }
+                if (language == com.akitech.akifiles.navigation.WelcomeLanguage.AMHARIC) {
+                    Button(onClick = { onLanguageChange(com.akitech.akifiles.navigation.WelcomeLanguage.AMHARIC) }) { Text("አማርኛ") }
+                } else {
+                    TextButton(onClick = { onLanguageChange(com.akitech.akifiles.navigation.WelcomeLanguage.AMHARIC) }) { Text("አማርኛ") }
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -259,7 +258,7 @@ internal fun AppWelcomeScreen(
                     )
                     features.forEachIndexed { index, item ->
                         Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                            .clickable { step = 1 }) {
+                            ) {
                             Text(item, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
