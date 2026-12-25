@@ -121,7 +121,7 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
+          script: adb shell locksettings set-pin 1234 && ./gradlew --no-daemon connectedDebugAndroidTest; test_status=$?; mkdir -p artifacts/androidTest/api35; if [ -d app/build/outputs/androidTest-results/connected/debug ]; then cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api35/; fi; if [ -d app/build/reports/androidTests/connected/debug ]; then mkdir -p artifacts/androidTest/api35/report; cp -R app/build/reports/androidTests/connected/debug/. artifacts/androidTest/api35/report/; fi; adb logcat -d -v threadtime > artifacts/androidTest/api35/logcat.txt 2>&1 || true; adb shell dumpsys activity activities > artifacts/androidTest/api35/activities.txt 2>&1 || true; find artifacts/androidTest/api35 -type f -print; grep -R -n -E "failure|Failure|Exception|FATAL EXCEPTION|INSTRUMENTATION_FAILED" artifacts/androidTest/api35 || true; exit "$test_status"
 
       - name: Preserve JUnit results (API 35)
         if: success()
