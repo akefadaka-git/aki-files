@@ -102,14 +102,16 @@ fun MediaPlayerDialog(
     document: DocumentFile,
     isVideo: Boolean,
     onDismiss: () -> Unit,
-    onEnterPictureInPicture: () -> Unit = {}
+    onEnterPictureInPicture: () -> Unit = {},
+    isInPictureInPictureMode: Boolean = false
 ) {
     val context = LocalContext.current
     var controller by remember { mutableStateOf<MediaController?>(null) }
     // Video is hosted in the Activity window, so system Back must explicitly close it.
-    BackHandler(enabled = isVideo) {
+    BackHandler(enabled = isVideo && !isInPictureInPictureMode) {
         controller?.stop()
         controller?.clearMediaItems()
+        context.stopService(Intent(context, MusicPlaybackService::class.java))
         onDismiss()
     }
     var connectionError by remember { mutableStateOf<String?>(null) }
@@ -209,6 +211,7 @@ fun MediaPlayerDialog(
             if (isVideo) {
                 controller?.stop()
                 controller?.clearMediaItems()
+                context.stopService(Intent(context, MusicPlaybackService::class.java))
             }
             if (future != null) MediaController.releaseFuture(future)
             controller = null
@@ -412,6 +415,43 @@ fun MediaPlayerDialog(
 
     val waveformColor = MaterialTheme.colorScheme.primary
 
+    val videoSurface: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier.fillMaxSize().pointerInput(controller, duration) {
+                detectTapGestures(onDoubleTap = { offset ->
+                    val player = controller ?: return@detectTapGestures
+                    val target = if (offset.x < size.width / 2f) {
+                        (player.currentPosition - 10_000L).coerceAtLeast(0L)
+                    } else {
+                        (player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))
+                    }
+                    player.seekTo(target)
+                })
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    PlayerView(viewContext).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        useController = false
+                        player = controller
+                        setResizeMode(videoResizeMode)
+                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    }
+                },
+                update = {
+                    it.player = controller
+                    it.setResizeMode(videoResizeMode)
+                }
+            )
+        }
+    }
+
     val playerContent: @Composable () -> Unit = {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -423,7 +463,12 @@ fun MediaPlayerDialog(
                         maxLines = 1
                     )
                     if (isVideo) {
-                        IconButton(onClick = { (context.findActivity() as? MainActivity)?.enterVideoPictureInPicture() ?: onEnterPictureInPicture() }) {
+                        IconButton(onClick = {
+                            val videoSize = controller?.videoSize
+                            val activity = context.findActivity() as? MainActivity
+                            if (activity != null) activity.enterVideoPictureInPicture(videoSize?.width ?: 0, videoSize?.height ?: 0)
+                            else onEnterPictureInPicture()
+                        }) {
                             Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "Play video over other apps")
                         }
                     }
@@ -432,6 +477,7 @@ fun MediaPlayerDialog(
                             // Video dismissal is a close operation, not a handoff to background audio.
                             controller?.stop()
                             controller?.clearMediaItems()
+                            context.stopService(Intent(context, MusicPlaybackService::class.java))
                         }
                         onDismiss()
                     }) {
@@ -450,40 +496,8 @@ fun MediaPlayerDialog(
                         }
                     }
                 } else if (isVideo) {
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxWidth()
-                            .pointerInput(controller, duration) {
-                                detectTapGestures(onDoubleTap = { offset ->
-                                    val player = controller ?: return@detectTapGestures
-                                    val target = if (offset.x < size.width / 2f) {
-                                        (player.currentPosition - 10_000L).coerceAtLeast(0L)
-                                    } else {
-                                        (player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L))
-                                    }
-                                    player.seekTo(target)
-                                })
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        androidx.compose.ui.viewinterop.AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { viewContext ->
-                                PlayerView(viewContext).apply {
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                    useController = false
-                                    player = controller
-                                    setResizeMode(videoResizeMode)
-                                    setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                                }
-                            },
-                            update = {
-                                it.player = controller
-                                it.setResizeMode(videoResizeMode)
-                            }
-                        )
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        videoSurface()
                     }
                 } else {
                     Column(
@@ -821,8 +835,13 @@ fun MediaPlayerDialog(
         }
     }
     if (isVideo) {
-        // The video surface must belong to the Activity window for PiP to retain its picture.
-        Box(modifier = Modifier.fillMaxSize()) { playerContent() }
+        // PiP gets the video surface only; the full control layout would squeeze it
+        // into a small column and can make the picture appear to be audio-only.
+        if (isInPictureInPictureMode) {
+            videoSurface()
+        } else {
+            Box(modifier = Modifier.fillMaxSize()) { playerContent() }
+        }
     } else {
         Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             playerContent()
