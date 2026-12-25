@@ -90,7 +90,7 @@ private suspend fun <T> captureFailure(block: suspend () -> T): Result<T> =
 @OptIn(ExperimentalFoundationApi::class)
 @UnstableApi
 @Composable
-fun AkiFilesApp() {
+fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     val context = LocalContext.current
     val storageState = remember { StorageScreenState() }
     var storageLocations by remember { mutableStateOf(emptyList<StorageLocation>()) }
@@ -1212,7 +1212,7 @@ fun AkiFilesApp() {
 
     textViewer?.let { TextReaderDialog(document = it, onDismiss = { textViewer = null }) }
     pdfViewer?.let { PdfReaderDialog(document = it, onDismiss = { pdfViewer = null }) }
-    mediaViewer?.let { MediaPlayerDialog(document = it, isVideo = mediaIsVideo, onDismiss = { mediaViewer = null }) }
+    mediaViewer?.let { MediaPlayerDialog(document = it, isVideo = mediaIsVideo, onDismiss = { mediaViewer = null }, isInPictureInPictureMode = isInPictureInPictureMode) }
     if (gallery.isNotEmpty()) ImageViewerDialog(images = gallery, startIndex = galleryIndex, onDismiss = { gallery = emptyList() })
 }
 
