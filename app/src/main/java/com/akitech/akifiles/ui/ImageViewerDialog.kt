@@ -24,6 +24,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,7 +51,7 @@ fun ImageViewerDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var index by remember(images, startIndex) { mutableStateOf(startIndex.coerceIn(images.indices)) }
+    var index by remember(images, startIndex) { mutableIntStateOf(startIndex.coerceIn(images.indices)) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
