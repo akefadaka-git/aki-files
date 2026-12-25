@@ -2,8 +2,9 @@ name: Android CI
 
 on:
   pull_request:
-  push:
     branches: [main]
+  push:
+    branches: [main, feat/universal-storage-dashboard-m1]
 
 concurrency:
   group: aki-files-android-ci
@@ -49,11 +50,9 @@ jobs:
         run: ./gradlew --no-daemon assembleDebug
 
       - name: Run unit tests
-        if: github.ref != 'refs/heads/feat/universal-storage-dashboard-m1' && github.event.pull_request.head.ref != 'feat/universal-storage-dashboard-m1'
         run: ./gradlew --no-daemon testDebugUnitTest
 
       - name: Run lint
-        if: github.ref != 'refs/heads/feat/universal-storage-dashboard-m1' && github.event.pull_request.head.ref != 'feat/universal-storage-dashboard-m1'
         run: ./gradlew --no-daemon lintDebug
 
       - name: Enable KVM for Android emulator
@@ -67,7 +66,6 @@ jobs:
       # Capture reports before the emulator action tears down its AVD.
       # Keep this as a single shell command: the action passes script to sh -c.
       - name: Run Android instrumentation tests (API 28)
-        if: github.ref != 'refs/heads/feat/universal-storage-dashboard-m1' && github.event.pull_request.head.ref != 'feat/universal-storage-dashboard-m1'
         uses: reactivecircus/android-emulator-runner@v2.33.0
         with:
           api-level: 28
@@ -80,7 +78,7 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: adb shell locksettings set-pin 1234 && ./gradlew --no-daemon connectedDebugAndroidTest; test_status=$?; mkdir -p artifacts/androidTest/api28; if [ -d app/build/outputs/androidTest-results/connected/debug ]; then cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api28/; fi; if [ -d app/build/reports/androidTests/connected/debug ]; then mkdir -p artifacts/androidTest/api28/report; cp -R app/build/reports/androidTests/connected/debug/. artifacts/androidTest/api28/report/; fi; adb logcat -d -v threadtime > artifacts/androidTest/api28/logcat.txt 2>&1 || true; adb shell dumpsys activity activities > artifacts/androidTest/api28/activities.txt 2>&1 || true; find artifacts/androidTest/api28 -type f -print; grep -R -n -E 'failure|Failure|Exception|FATAL EXCEPTION|INSTRUMENTATION_FAILED' artifacts/androidTest/api28 || true; exit "$test_status"
+          script: rm -rf app/build/outputs/androidTest-results/connected/debug app/build/reports/androidTests/connected/debug artifacts/androidTest/api28; mkdir -p artifacts/androidTest/api28; adb shell locksettings set-pin 1234 && ./gradlew --no-daemon connectedDebugAndroidTest; test_status=$?; if [ -d app/build/outputs/androidTest-results/connected/debug ]; then cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api28/; fi; if [ -d app/build/reports/androidTests/connected/debug ]; then mkdir -p artifacts/androidTest/api28/report; cp -R app/build/reports/androidTests/connected/debug/. artifacts/androidTest/api28/report/; fi; adb logcat -d -v threadtime > artifacts/androidTest/api28/logcat.txt 2>&1 || true; adb shell dumpsys activity activities > artifacts/androidTest/api28/activities.txt 2>&1 || true; find artifacts/androidTest/api28 -type f -print; grep -R -n -E 'failure|Failure|Exception|FATAL EXCEPTION|INSTRUMENTATION_FAILED' artifacts/androidTest/api28 || true; exit "$test_status"
 
       - name: Preserve JUnit results (API 28)
         if: ${{ always() && github.ref != 'refs/heads/feat/universal-storage-dashboard-m1' && github.event.pull_request.head.ref != 'feat/universal-storage-dashboard-m1' }}
@@ -91,7 +89,6 @@ jobs:
           fi
 
       - name: Run Android instrumentation tests (API 29)
-        if: github.ref != 'refs/heads/feat/universal-storage-dashboard-m1' && github.event.pull_request.head.ref != 'feat/universal-storage-dashboard-m1'
         uses: reactivecircus/android-emulator-runner@v2.33.0
         with:
           api-level: 29
@@ -104,7 +101,7 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: adb shell locksettings set-pin 1234 && ./gradlew --no-daemon connectedDebugAndroidTest
+          script: rm -rf app/build/outputs/androidTest-results/connected/debug app/build/reports/androidTests/connected/debug artifacts/androidTest/api29; mkdir -p artifacts/androidTest/api29; adb shell locksettings set-pin 1234 && ./gradlew --no-daemon connectedDebugAndroidTest
 
       - name: Preserve JUnit results (API 29)
         if: ${{ always() && github.ref != 'refs/heads/feat/universal-storage-dashboard-m1' && github.event.pull_request.head.ref != 'feat/universal-storage-dashboard-m1' }}
@@ -125,7 +122,7 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: adb shell locksettings set-pin 1234 || true; adb shell input keyevent 224; sleep 2; adb shell input swipe 540 1700 540 500 500; sleep 2; adb shell input keyevent 82; sleep 2; adb shell input text 1234; adb shell input keyevent 66; sleep 4; mkdir -p artifacts/androidTest/api35; adb shell dumpsys window > artifacts/androidTest/api35/window-preflight.txt 2>&1; if ! grep -q 'mKeyguardShowing=false' artifacts/androidTest/api35/window-preflight.txt; then adb shell input keyevent 82; sleep 1; adb shell input text 1234; adb shell input keyevent 66; sleep 4; adb shell dumpsys window > artifacts/androidTest/api35/window-preflight.txt 2>&1; fi; if grep -q 'mKeyguardShowing=false' artifacts/androidTest/api35/window-preflight.txt; then echo "API 35 keyguard dismissal verified; starting instrumentation."; ./gradlew --no-daemon connectedDebugAndroidTest; test_status=$?; else echo "API 35 unlock preflight failed; instrumentation not started."; test_status=1; fi; adb shell dumpsys window > artifacts/androidTest/api35/window-final.txt 2>&1; adb shell dumpsys activity activities > artifacts/androidTest/api35/activities.txt 2>&1; adb logcat -d -v threadtime > artifacts/androidTest/api35/logcat.txt 2>&1 || true; cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api35/ 2>/dev/null || true; if [ -d app/build/reports/androidTests/connected/debug ]; then mkdir -p artifacts/androidTest/api35/report; cp -R app/build/reports/androidTests/connected/debug/. artifacts/androidTest/api35/report/; fi; find artifacts/androidTest/api35 -maxdepth 3 -type f -print; exit "$test_status"
+          script: bash -c 'set -Eeuo pipefail; rm -rf app/build/outputs/androidTest-results/connected/debug app/build/reports/androidTests/connected/debug artifacts/androidTest/api35; mkdir -p artifacts/androidTest/api35; trap "adb shell dumpsys window > artifacts/androidTest/api35/window-exit.txt 2>&1 || true; adb shell dumpsys activity activities > artifacts/androidTest/api35/activities-exit.txt 2>&1 || true; adb logcat -d -v threadtime > artifacts/androidTest/api35/logcat-exit.txt 2>&1 || true" EXIT; adb shell locksettings set-pin 1234; adb shell locksettings verify --old 1234 | tee artifacts/androidTest/api35/credential-verification.txt; adb shell input keyevent 224; sleep 2; adb shell input keyevent 82; sleep 1; adb shell input text 1234; adb shell input keyevent 66; for i in $(seq 1 30); do adb shell dumpsys window > artifacts/androidTest/api35/window-preflight.txt 2>&1; grep -q mKeyguardShowing=false artifacts/androidTest/api35/window-preflight.txt && break; sleep 2; done; grep -q mKeyguardShowing=false artifacts/androidTest/api35/window-preflight.txt; adb shell monkey -p com.akitech.akifiles 1; for i in $(seq 1 30); do adb shell dumpsys activity activities > artifacts/androidTest/api35/activities-preflight.txt 2>&1; grep -E "mResumedActivity|topResumedActivity" artifacts/androidTest/api35/activities-preflight.txt | grep -q com.akitech.akifiles && break; sleep 2; done; grep -E "mResumedActivity|topResumedActivity" artifacts/androidTest/api35/activities-preflight.txt | grep -q com.akitech.akifiles; echo API35_PREFLIGHT_PASSED; ./gradlew --no-daemon connectedDebugAndroidTest; cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api35/; if [ -d app/build/reports/androidTests/connected/debug ]; then mkdir -p artifacts/androidTest/api35/report; cp -R app/build/reports/androidTests/connected/debug/. artifacts/androidTest/api35/report/; fi;'
 
       - name: Preserve JUnit results (API 35)
         if: always()
