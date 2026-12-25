@@ -1651,6 +1651,7 @@ private fun StorageStatisticsPanel(
     onOpenCategory: (StorageCategory) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1911,7 +1912,6 @@ private fun StorageAnalysisPage(
     contentPadding: PaddingValues
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val files = entries.filterNot { it.isDirectory }
     val folders = entries.filter { it.isDirectory }
     val bytes = files.sumOf { runCatching { it.length().coerceAtLeast(0L) }.getOrDefault(0L) }
