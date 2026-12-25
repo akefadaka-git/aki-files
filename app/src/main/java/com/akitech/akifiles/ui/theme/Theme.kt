@@ -1,57 +1,45 @@
 package com.akitech.akifiles.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val LightColors = lightColorScheme(
-    primary = AkiBlue,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0E7FF),
-    onPrimaryContainer = Color(0xFF17265B),
-    secondary = AkiInk,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE4EAF8),
-    onSecondaryContainer = Color(0xFF18243D),
+private val NeonDarkColors = darkColorScheme(
+    primary = AkiCyan,
+    onPrimary = Color(0xFF001418),
+    primaryContainer = Color(0xFF12333D),
+    onPrimaryContainer = Color(0xFFBDFBFF),
+    secondary = AkiBlueLight,
+    onSecondary = Color(0xFF071126),
+    secondaryContainer = Color(0xFF18294B),
+    onSecondaryContainer = Color(0xFFDCE7FF),
     tertiary = AkiViolet,
-    onTertiary = Color.White,
-    background = AkiCanvasLight,
-    surface = Color.White,
-    surfaceVariant = AkiSurfaceVariantLight,
-    onSurface = AkiTextLight,
-    onSurfaceVariant = Color(0xFF56627A),
-    outline = Color(0xFFB8C2D9)
-)
-
-private val DarkColors = darkColorScheme(
-    primary = AkiBlueLight,
-    onPrimary = AkiMidnight,
-    primaryContainer = Color(0xFF26376E),
-    onPrimaryContainer = Color(0xFFE1E8FF),
-    secondary = AkiCyan,
-    onSecondary = AkiMidnight,
-    secondaryContainer = Color(0xFF1B344B),
-    onSecondaryContainer = Color(0xFFDCEEFF),
-    tertiary = AkiViolet,
-    onTertiary = AkiMidnight,
+    onTertiary = Color(0xFF1B0A2B),
+    tertiaryContainer = Color(0xFF35204E),
+    onTertiaryContainer = Color(0xFFF0DEFF),
     background = AkiCanvasDark,
+    onBackground = AkiTextDark,
     surface = AkiSurfaceDark,
-    surfaceVariant = AkiSurfaceVariantDark,
     onSurface = AkiTextDark,
-    onSurfaceVariant = Color(0xFFB0BED5),
-    outline = Color(0xFF435575)
+    surfaceVariant = AkiSurfaceVariantDark,
+    onSurfaceVariant = Color(0xFFA8BED2),
+    outline = Color(0xFF31536A),
+    outlineVariant = Color(0xFF1D3549),
+    error = Color(0xFFFF6B86),
+    onError = Color(0xFF2A0010),
+    errorContainer = Color(0xFF4B1526),
+    onErrorContainer = Color(0xFFFFD9E0),
+    inverseSurface = Color(0xFFD9F6FA),
+    inverseOnSurface = Color(0xFF0A1820),
+    inversePrimary = Color(0xFF006A73),
+    scrim = Color(0xCC00030A)
 )
 
 @Composable
-fun AkiFilesTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit
-) {
+fun AkiFilesTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = NeonDarkColors,
         content = content
     )
 }

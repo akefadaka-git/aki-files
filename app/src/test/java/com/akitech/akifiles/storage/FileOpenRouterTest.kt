@@ -34,6 +34,18 @@ class FileOpenRouterTest {
     }
 
     @Test
+    fun resolvesCommonOfficeAndArchiveMimeTypesForExternalApps() {
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            FileOpenRouter.resolve(null, "letter.docx").effectiveMimeType)
+        assertEquals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            FileOpenRouter.resolve(null, "budget.xlsx").effectiveMimeType)
+        assertEquals("application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            FileOpenRouter.resolve(null, "slides.pptx").effectiveMimeType)
+        assertEquals("application/zip", FileOpenRouter.resolve(null, "backup.zip").effectiveMimeType)
+        assertEquals(BuiltInViewer.EXTERNAL_APP, FileOpenRouter.resolve(null, "letter.docx").viewer)
+    }
+
+    @Test
     fun marksImagesAndVideosAsGalleryEligible() {
         assertTrue(FileOpenRouter.resolve("image/jpeg", "photo.jpg").galleryEligible)
         assertTrue(FileOpenRouter.resolve("video/mp4", "clip.mp4").galleryEligible)

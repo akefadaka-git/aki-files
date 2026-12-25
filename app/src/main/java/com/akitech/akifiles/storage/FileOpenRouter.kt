@@ -93,6 +93,22 @@ object FileOpenRouter {
         "3gp" -> "video/3gpp"
         "mov" -> "video/quicktime"
         "avi" -> "video/x-msvideo"
+        "rtf" -> "application/rtf"
+        "doc" -> "application/msword"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "xls" -> "application/vnd.ms-excel"
+        "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "ppt" -> "application/vnd.ms-powerpoint"
+        "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "epub" -> "application/epub+zip"
+        "zip" -> "application/zip"
+        "rar" -> "application/vnd.rar"
+        "7z" -> "application/x-7z-compressed"
+        "tar" -> "application/x-tar"
+        "gz" -> "application/gzip"
+        "apk" -> "application/vnd.android.package-archive"
+        "vcf" -> "text/vcard"
+        "ics" -> "text/calendar"
         else -> null
     }
 

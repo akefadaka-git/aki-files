@@ -1,7 +1,10 @@
 package com.akitech.akifiles
 
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,6 +18,17 @@ import com.akitech.akifiles.vault.VaultSession
 
 @UnstableApi
 class MainActivity : FragmentActivity() {
+    fun enterVideoPictureInPicture() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val builder = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setAutoEnterEnabled(true)
+            }
+            enterPictureInPictureMode(builder.build())
+        }
+    }
+
     override fun onStop() {
         VaultSession.lock()
         super.onStop()
