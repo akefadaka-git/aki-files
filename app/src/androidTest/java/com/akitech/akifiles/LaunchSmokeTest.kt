@@ -15,6 +15,21 @@ class LaunchSmokeTest {
     }
 
     @Test
+    fun mainActivitySurvivesRepeatedRecreationAndBackgroundTransitions() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            repeat(3) {
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    assertFalse("MainActivity finished after recreation", activity.isFinishing)
+                }
+                assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, scenario.state)
+            }
+        }
+    }
+
+    @Test
     fun mainActivityLaunchesAndRemainsResumed() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

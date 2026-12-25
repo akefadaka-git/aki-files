@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.akitech.akifiles.AppIdentity
 import kotlinx.coroutines.launch
 
+internal fun initialAppDestination(): AppDestination = AppDestination.STORAGE
+
 internal enum class AppDestination(val title: String, val description: String, val icon: ImageVector) {
     DASHBOARD("Dashboard", "Your workspace overview", Icons.Outlined.Dashboard),
     STORAGE("Storage", "Browse files and folders", Icons.Outlined.FolderOpen),

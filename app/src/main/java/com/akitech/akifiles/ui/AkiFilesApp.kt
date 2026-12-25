@@ -10,9 +10,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,6 +32,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.documentfile.provider.DocumentFile
 import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
@@ -82,23 +87,22 @@ private suspend fun <T> captureFailure(block: suspend () -> T): Result<T> =
 fun AkiFilesApp() {
     val context = LocalContext.current
     val storageState = remember { StorageScreenState() }
-    var storageLocations by remember { mutableStateOf(StorageLocationRegistry.discover(context)) }
-    val initialStorageRoots = remember {
-        storageLocations.filter { it.root != null && !it.needsUserGrant }.mapNotNull { it.rootUri }
-    }
-    var storageRoots by remember { mutableStateOf(initialStorageRoots) }
+    var storageLocations by remember { mutableStateOf(emptyList<StorageLocation>()) }
+    var locationRefreshKey by remember { mutableIntStateOf(0) }
     var rootUri by storageState.rootUri
     var statsVisible by rememberSaveable { mutableStateOf(false) }
     var statsLoading by remember { mutableStateOf(false) }
     var storageStats by remember { mutableStateOf<StorageStatistics?>(null) }
     var statsLocationName by remember { mutableStateOf("Internal shared storage") }
+    var selectedAnalysisCategory by remember { mutableStateOf<StorageCategory?>(null) }
     var globalDiscoveryVisible by rememberSaveable { mutableStateOf(false) }
     var globalLoading by remember { mutableStateOf(false) }
     var globalFiles by remember { mutableStateOf(emptyList<DiscoveredFile>()) }
+    var globalPartialReasons by remember { mutableStateOf(emptyList<String>()) }
     val allFilesAccessGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
     var refreshKey by remember { mutableIntStateOf(0) }
     val allFilesAccessSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        storageLocations = StorageLocationRegistry.discover(context)
+        locationRefreshKey++
         refreshKey++
     }
     var storageMenu by remember { mutableStateOf(false) }
@@ -111,6 +115,19 @@ fun AkiFilesApp() {
     val entries = remember { mutableStateListOf<DocumentFile>() }
     val selectedUris = storageState.selectedUris
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val owner = lifecycleOwner
+        if (owner == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) locationRefreshKey++
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
+        }
+    }
 
     var viewMode by rememberSaveable { mutableStateOf(BrowserView.TILES.name) }
     var itemScale by rememberSaveable { mutableStateOf(ItemScale.MEDIUM.name) }
@@ -130,7 +147,7 @@ fun AkiFilesApp() {
         mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
             .getBoolean("welcome_completed", false))
     }
-    var activeDestinationName by rememberSaveable { mutableStateOf(AppDestination.DASHBOARD.name) }
+    var activeDestinationName by remember { mutableStateOf(initialAppDestination().name) }
     var viewMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
@@ -176,7 +193,7 @@ fun AkiFilesApp() {
         hasParentFolder = inStorage && parents.isNotEmpty(),
         storageRootOpen = inStorage && rootUri != null
     )
-    BackHandler(enabled = welcomeCompleted && (backAction != BackNavigationAction.EXIT_APP || activeDestination != AppDestination.DASHBOARD)) {
+    BackHandler(enabled = welcomeCompleted && (backAction != BackNavigationAction.EXIT_APP || activeDestination != AppDestination.STORAGE)) {
         when (backAction) {
             BackNavigationAction.DISMISS_OVERLAY -> when {
                 destinationBrowserVisible -> destinationBrowserVisible = false
@@ -198,7 +215,7 @@ fun AkiFilesApp() {
                 globalDiscoveryVisible = false
                 selectedUris.clear()
             }
-            BackNavigationAction.EXIT_STATISTICS -> statsVisible = false
+            BackNavigationAction.EXIT_STATISTICS -> { if (selectedAnalysisCategory != null) selectedAnalysisCategory = null else statsVisible = false }
             BackNavigationAction.NAVIGATE_UP -> {
                 currentDocument = parents.last()
                 parents = parents.dropLast(1)
@@ -213,8 +230,8 @@ fun AkiFilesApp() {
                 selectedUris.clear()
             }
             BackNavigationAction.EXIT_APP -> {
-                if (activeDestination != AppDestination.DASHBOARD) {
-                    activeDestinationName = AppDestination.DASHBOARD.name
+                if (activeDestination != AppDestination.STORAGE) {
+                    activeDestinationName = AppDestination.STORAGE.name
                 }
             }
         }
@@ -279,9 +296,7 @@ fun AkiFilesApp() {
                 it.uri == uri && it.isReadPermission
             }
             if (hasGrant) {
-                storageRoots = (context.contentResolver.persistedUriPermissions
-                    .filter { it.isReadPermission }.map { it.uri } + uri).distinct()
-                storageLocations = StorageLocationRegistry.discover(context)
+                locationRefreshKey++
                 rootUri = uri
                 statsVisible = false
                 searchQuery = ""
@@ -330,6 +345,23 @@ fun AkiFilesApp() {
         )
     }
 
+    LaunchedEffect(locationRefreshKey) {
+        val discovered = withContext(Dispatchers.IO) {
+            runCatching { StorageLocationRegistry.discover(context) }.getOrDefault(emptyList())
+        }
+        storageLocations = discovered
+        val selectedRoot = rootUri
+        if (selectedRoot != null && discovered.none {
+                it.rootUri == selectedRoot && it.mounted && !it.needsUserGrant && it.root != null
+            }) {
+            rootUri = null
+            currentDocument = null
+            parents = emptyList()
+            selectedUris.clear()
+            errorMessage = "The selected storage is unavailable or access was revoked. Reconnect it from Storage Home."
+        }
+    }
+
     LaunchedEffect(rootUri) {
         currentDocument = runCatching { rootUri?.let { StorageLocationRegistry.resolve(context, it) } }.getOrNull()
         parents = emptyList()
@@ -344,9 +376,11 @@ fun AkiFilesApp() {
                 ?: root?.name ?: "Selected storage"
             if (root != null) {
                 statsLoading = true
-                storageStats = withContext(Dispatchers.IO) { runCatching { StorageStatisticsScanner.scan(root) } }
-                    .getOrNull()
-                statsLoading = false
+                try {
+                    storageStats = withContext(Dispatchers.IO) { StorageStatisticsScanner.scan(root) }
+                } finally {
+                    statsLoading = false
+                }
             } else {
                 storageStats = null
                 statsLoading = false
@@ -358,9 +392,13 @@ fun AkiFilesApp() {
     LaunchedEffect(globalDiscoveryVisible, storageLocations, refreshKey) {
         if (globalDiscoveryVisible) {
             globalLoading = true
-            val result = withContext(Dispatchers.IO) { runCatching { GlobalFileDiscovery.scan(storageLocations) } }
-            globalFiles = result.getOrNull()?.files.orEmpty()
-            globalLoading = false
+            try {
+                val result = withContext(Dispatchers.IO) { GlobalFileDiscovery.scan(storageLocations) }
+                globalFiles = result.files
+                globalPartialReasons = result.partialReasons
+            } finally {
+                globalLoading = false
+            }
         }
     }
 
@@ -619,6 +657,7 @@ fun AkiFilesApp() {
             activeDestinationName = destination.name
             selectedUris.clear()
             globalDiscoveryVisible = false
+            selectedAnalysisCategory = null
             statsVisible = false
         },
         storageHeader = if (inStorage && rootUri != null && !statsVisible && !globalDiscoveryVisible) {
@@ -721,6 +760,7 @@ fun AkiFilesApp() {
                 GlobalDiscoveryPanel(
                     files = globalFiles,
                     loading = globalLoading,
+                    partialReasons = globalPartialReasons,
                     selectedUris = selectedUris,
                     onToggleSelection = { uri -> if (uri in selectedUris) selectedUris.remove(uri) else selectedUris.add(uri) },
                     onBack = { globalDiscoveryVisible = false; selectedUris.clear() },
@@ -731,13 +771,22 @@ fun AkiFilesApp() {
                 )
             } else if (rootUri == null) {
                 if (statsVisible) {
-                    StorageStatisticsPanel(
+                    if (selectedAnalysisCategory != null && storageStats != null) {
+                        StorageCategoryFilesPanel(
+                            locationName = statsLocationName,
+                            category = selectedAnalysisCategory!!,
+                            files = storageStats!!.files,
+                            onBack = { selectedAnalysisCategory = null },
+                            onOpen = { openDocument(context, it) }
+                        )
+                    } else StorageStatisticsPanel(
                         locationName = statsLocationName,
                         locations = storageLocations,
                         statistics = storageStats,
                         loading = statsLoading,
-                        onBack = { statsVisible = false },
-                        onRefresh = { storageLocations = StorageLocationRegistry.discover(context); refreshKey++ },
+                        onBack = { if (selectedAnalysisCategory != null) selectedAnalysisCategory = null else statsVisible = false },
+                        onRefresh = { locationRefreshKey++; refreshKey++ },
+                        onOpenCategory = { selectedAnalysisCategory = it },
                         onOpenLocation = { location ->
                             if (location.root != null && !location.needsUserGrant) {
                                 rootUri = location.rootUri
@@ -759,7 +808,11 @@ fun AkiFilesApp() {
                         locations = storageLocations,
                         onOpen = { location ->
                             if (location.root != null && !location.needsUserGrant) rootUri = location.rootUri
-                            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
+                            else if (location.kind != StorageLocationKind.INTERNAL &&
+                                (location.root == null || location.needsUserGrant)) {
+                                errorMessage = "Choose the root of " + location.name + " using Android's storage picker."
+                                folderPicker.launch(null)
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !allFilesAccessGranted) {
                                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
                                 runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
                                     runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
@@ -771,6 +824,7 @@ fun AkiFilesApp() {
                         },
                         onAnalyze = { location ->
                             statsLocationName = location.name
+                            selectedAnalysisCategory = null
                             rootUri = location.rootUri
                             statsVisible = true
                         },
@@ -785,17 +839,26 @@ fun AkiFilesApp() {
                             } else folderPicker.launch(null)
                         },
                         allFilesAccessGranted = allFilesAccessGranted,
-                        onRefresh = { storageLocations = StorageLocationRegistry.discover(context) }
+                        onRefresh = { locationRefreshKey++ }
                     )
                 }
             } else if (statsVisible) {
-                StorageStatisticsPanel(
+                if (selectedAnalysisCategory != null && storageStats != null) {
+                    StorageCategoryFilesPanel(
+                        locationName = statsLocationName,
+                        category = selectedAnalysisCategory!!,
+                        files = storageStats!!.files,
+                        onBack = { selectedAnalysisCategory = null },
+                        onOpen = { openDocument(context, it) }
+                    )
+                } else StorageStatisticsPanel(
                     locationName = statsLocationName,
                     locations = storageLocations,
                     statistics = storageStats,
                     loading = statsLoading,
-                    onBack = { statsVisible = false },
+                    onBack = { if (selectedAnalysisCategory != null) selectedAnalysisCategory = null else statsVisible = false },
                     onRefresh = { refreshKey++ },
+                    onOpenCategory = { selectedAnalysisCategory = it },
                     onOpenLocation = { location ->
                         if (location.root != null && !location.needsUserGrant) {
                             rootUri = location.rootUri
@@ -1000,7 +1063,7 @@ fun AkiFilesApp() {
                 migrationMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (migrationBusy) CircularProgressIndicator()
             }
-            AppDestination.ANALYSIS -> StorageAnalysisPage(entries.toList(), { refreshKey++ }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
+            AppDestination.ANALYSIS -> StorageAnalysisPage(entries.toList(), { refreshKey++ }, { activeDestinationName = AppDestination.STORAGE.name }, { openDocument(context, it) }, padding)
             AppDestination.FILE_SHARE -> FileSharePage({ shareFilePicker.launch(arrayOf("*/*")) }, { activeDestinationName = AppDestination.STORAGE.name }, padding)
             AppDestination.SETTINGS -> SettingsPage(viewMode, itemScale, sortMode, groupMode, filterMode, allFilesAccessGranted,
                 { viewMode = it }, { itemScale = it }, { sortMode = it }, { groupMode = it }, { filterMode = it },
@@ -1199,6 +1262,7 @@ private fun WelcomePanel(onChoose: () -> Unit) {
 private fun GlobalDiscoveryPanel(
     files: List<DiscoveredFile>,
     loading: Boolean,
+    partialReasons: List<String>,
     selectedUris: List<Uri>,
     onToggleSelection: (Uri) -> Unit,
     onBack: () -> Unit,
@@ -1239,6 +1303,9 @@ private fun GlobalDiscoveryPanel(
             TextButton(onClick = onRefresh) { Text("Scan again") }
         }
         Text("Search spans every indexed location that AKI FILES can currently access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (partialReasons.isNotEmpty()) {
+            Text("Partial scan: " + partialReasons.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search all storage locations") })
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("ALL" to "All", "RECENT" to "Recent", "LARGE" to "Large", "DUPLICATES" to "Potential duplicates", "OLD" to "Older than 1 year").forEach { (key, label) ->
@@ -1335,7 +1402,7 @@ private fun StorageHomePanel(
                                 Spacer(Modifier.width(10.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(location.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(location.description + " · " + if (location.mounted) "Available" else "Not mounted",
+                                    Text(location.description + " · " + if (!location.availabilityKnown) "Availability unknown" else if (location.mounted) "Available" else "Not mounted",
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (location.needsUserGrant) Text("Access needed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
@@ -1352,7 +1419,7 @@ private fun StorageHomePanel(
                                 Text("Capacity details are not exposed by this provider.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onOpen(location) }, enabled = location.mounted, modifier = Modifier.weight(1f)) {
+                                Button(onClick = { onOpen(location) }, enabled = location.mounted || location.needsUserGrant, modifier = Modifier.weight(1f)) {
                                     Text(if (location.needsUserGrant) "Grant access" else "Browse")
                                 }
                                 OutlinedButton(onClick = { onAnalyze(location) }, enabled = location.root != null && !location.needsUserGrant) { Text("Analyze") }
@@ -1373,9 +1440,12 @@ private fun StorageStatisticsPanel(
     loading: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenLocation: (StorageLocation) -> Unit
+    onOpenLocation: (StorageLocation) -> Unit,
+    onOpenCategory: (StorageCategory) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val context = LocalContext.current
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹ Back") }
             Column(Modifier.weight(1f)) {
@@ -1385,6 +1455,9 @@ private fun StorageStatisticsPanel(
             TextButton(onClick = onRefresh) { Text("Refresh") }
         }
         Text(locationName, style = MaterialTheme.typography.titleMedium)
+        statistics?.takeIf { it.partialReasons.isNotEmpty() }?.let { result ->
+            Text("Partial scan: " + result.partialReasons.joinToString(" "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
         val selected = locations.firstOrNull { it.name == locationName }
         if (selected?.totalBytes != null && selected.freeBytes != null) {
             val total = selected.totalBytes
@@ -1405,7 +1478,7 @@ private fun StorageStatisticsPanel(
             }
         }
         if (loading) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else if (statistics == null) {
             EmptyState("Statistics unavailable", "This location needs permission or could not be scanned.", "Refresh", onRefresh)
         } else {
@@ -1428,21 +1501,38 @@ private fun StorageStatisticsPanel(
                     }
                 }
             }
-            Text("FILE TYPE BREAKDOWN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-                items(statistics.categories.filter { it.fileCount > 0 }, key = { it.category.name }) { item ->
-                    val percent = if (statistics.scannedBytes > 0L) item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
-                    Card {
-                        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(item.category.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                Text(item.fileCount.toString() + " files", style = MaterialTheme.typography.bodySmall)
-                            }
-                            LinearProgressIndicator(progress = { (percent / 100.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                            Text(formatSize(item.bytes) + " · " + String.format(Locale.ROOT, "%.1f%%", percent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("FILE TYPE BREAKDOWN · LARGEST FIRST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            statistics.categories.filter { it.fileCount > 0 }.sortedByDescending { it.bytes }.forEach { item ->
+                val percent = if (statistics.scannedBytes > 0L) item.bytes.toDouble() * 100.0 / statistics.scannedBytes else 0.0
+                Card(Modifier.fillMaxWidth().clickable { onOpenCategory(item.category) }) {
+                    Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(item.category.label, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Text(item.fileCount.toString() + " files", style = MaterialTheme.typography.bodySmall)
+                            Text("  ›", color = MaterialTheme.colorScheme.primary)
                         }
+                        LinearProgressIndicator(progress = { (percent / 100.0).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        Text(formatSize(item.bytes) + " · " + String.format(Locale.ROOT, "%.1f%%", percent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatMetric("File types", statistics.categories.count { it.fileCount > 0 }.toString(), Modifier.weight(1f))
+                StatMetric("Unreadable items", statistics.inaccessibleItems.toString(), Modifier.weight(1f))
+                StatMetric("Coverage", if (statistics.truncated) "Partial" else "Complete", Modifier.weight(1f))
+            }
+            Text("LARGEST FILES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            statistics.files.sortedByDescending { it.sizeBytes }.take(10).forEach { item ->
+                Row(Modifier.fillMaxWidth().clickable { openDocument(context, item.document) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                        Text(item.category.label + " · " + (item.document.parentFile?.name ?: locationName),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(formatSize(item.sizeBytes), style = MaterialTheme.typography.labelMedium)
+                }
+                Divider()
             }
             if (statistics.inaccessibleFolders > 0 || statistics.truncated) {
                 Text("Scan limitations: ${statistics.inaccessibleFolders} inaccessible folder(s)" + if (statistics.truncated) "; scan stopped at the safety limit." else ".",
@@ -1619,23 +1709,78 @@ private fun formatSize(bytes: Long): String = when {
 }
 
 @Composable
-private fun StorageAnalysisPage(entries: List<DocumentFile>, onRefresh: () -> Unit, onOpenStorage: () -> Unit, contentPadding: PaddingValues) {
+private fun StorageAnalysisPage(
+    entries: List<DocumentFile>,
+    onRefresh: () -> Unit,
+    onOpenStorage: () -> Unit,
+    onOpenFile: (DocumentFile) -> Unit,
+    contentPadding: PaddingValues
+) {
     val context = LocalContext.current
-    val files = entries.filterNot { it.isDirectory }; val folders = entries.filter { it.isDirectory }
-    val bytes = files.sumOf { runCatching { it.length() }.getOrDefault(0L) }
-    val types = files.groupingBy { it.type?.substringBefore('/') ?: it.name?.substringAfterLast('.', "other") ?: "other" }.eachCount().entries.sortedByDescending { it.value }.take(8)
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Current folder overview", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Figures describe the folder currently open in Storage, not a whole-device scan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val files = entries.filterNot { it.isDirectory }
+    val folders = entries.filter { it.isDirectory }
+    val bytes = files.sumOf { runCatching { it.length().coerceAtLeast(0L) }.getOrDefault(0L) }
+    val typeStats = files.groupBy {
+        it.type?.substringBefore('/')?.takeIf { type -> type.isNotBlank() }
+            ?: it.name?.substringAfterLast('.', "other") ?: "other"
+    }.map { (type, items) ->
+        type to (items.size to items.sumOf { runCatching { it.length().coerceAtLeast(0L) }.getOrDefault(0L) })
+    }.sortedByDescending { it.second.second }.take(12)
+    val largestFiles = files.sortedByDescending { runCatching { it.length() }.getOrDefault(0L) }.take(10)
+    val largestTypeBytes = typeStats.maxOfOrNull { it.second.second } ?: 0L
+    Column(
+        Modifier.fillMaxSize().padding(contentPadding).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Current folder analysis", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Text("Figures describe the folder currently open in Storage, not a whole-device scan. Open Storage Home and choose Analyze for a complete accessible-location report.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AnalysisMetric("Files", files.size.toString(), Modifier.weight(1f)); AnalysisMetric("Folders", folders.size.toString(), Modifier.weight(1f))
+            AnalysisMetric("Files", files.size.toString(), Modifier.weight(1f))
+            AnalysisMetric("Folders", folders.size.toString(), Modifier.weight(1f))
             AnalysisMetric("Known size", android.text.format.Formatter.formatFileSize(context, bytes), Modifier.weight(1f))
         }
-        Text("File types", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        if (types.isEmpty()) Text("No files in the current folder.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        types.forEach { (type, count) -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(type.uppercase()); Text(count.toString()) }; LinearProgressIndicator(progress = { count.toFloat() / files.size.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth()) }
-        Button(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) { Text("Refresh current folder") }
-        OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Open Storage") }
+        Text("FILE TYPE CAPACITY · LARGEST FIRST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        if (typeStats.isEmpty()) {
+            Text("No files in the current folder.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            typeStats.forEach { (type, stats) ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(type.uppercase(Locale.ROOT), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                            Text(stats.first.toString() + " files")
+                        }
+                        LinearProgressIndicator(
+                            progress = { if (largestTypeBytes > 0L) (stats.second.toDouble() / largestTypeBytes).toFloat().coerceIn(0f, 1f) else 0f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(android.text.format.Formatter.formatFileSize(context, stats.second) + " total",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        Text("LARGEST FILES", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        if (largestFiles.isEmpty()) Text("No files to rank.")
+        largestFiles.forEach { file ->
+            Row(Modifier.fillMaxWidth().clickable { onOpenFile(file) }.padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(file.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                    Text(file.type ?: fileType(file), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (file.lastModified() > 0L) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified())) else "Date unknown",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(android.text.format.Formatter.formatFileSize(context, runCatching { file.length() }.getOrDefault(0L)),
+                    style = MaterialTheme.typography.labelMedium)
+            }
+            Divider()
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onRefresh, modifier = Modifier.weight(1f)) { Text("Refresh analysis") }
+            OutlinedButton(onClick = onOpenStorage, modifier = Modifier.weight(1f)) { Text("Open Storage") }
+        }
     }
 }
 @Composable private fun AnalysisMetric(label: String, value: String, modifier: Modifier = Modifier) { Card(modifier) { Column(Modifier.padding(10.dp)) { Text(label, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1) } } }
