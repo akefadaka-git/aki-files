@@ -5,7 +5,7 @@ import org.junit.Test
 
 class WelcomeLanguageTest {
     @Test
-    fun defaultsToEnglishWhenNoPreferenceExists() {
+    fun defaultsToAmharicWhenNoPreferenceExists() {
         assertEquals(WelcomeLanguage.AMHARIC, WelcomeLanguage.fromPreference(null))
     }
 
