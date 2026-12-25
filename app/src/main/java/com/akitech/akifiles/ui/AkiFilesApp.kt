@@ -170,6 +170,12 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
         mutableStateOf(context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
             .getBoolean("welcome_completed", false))
     }
+    var welcomeLanguage by rememberSaveable {
+        mutableStateOf(com.akitech.akifiles.navigation.WelcomeLanguage.fromPreference(
+            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                .getString("welcome_language", null)
+        ))
+    }
     var viewMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var groupMenu by remember { mutableStateOf(false) }
@@ -515,6 +521,12 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     if (!welcomeCompleted) {
         AppWelcomeScreen(
             storageAccessGranted = allFilesAccessGranted,
+            language = welcomeLanguage,
+            onLanguageChange = { selected ->
+                welcomeLanguage = selected
+                context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                    .edit().putString("welcome_language", selected.preferenceValue).apply()
+            },
             onRequestStorageAccess = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
@@ -876,6 +888,43 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         rootUri = storageLocations.firstOrNull { it.kind == StorageLocationKind.INTERNAL }?.rootUri
                         statsVisible = true
                         navigationState = navigationState.returnToStorage()
+                    },
+                    onOpenStorageLocation = { location ->
+                        navigationState = navigationState.returnToStorage()
+                        selectedAnalysisCategory = null
+                        statsVisible = false
+                        globalDiscoveryVisible = false
+                        selectedUris.clear()
+                        when (com.akitech.akifiles.navigation.DashboardStorageNavigationPolicy.resolve(
+                            hasRoot = location.root != null,
+                            hasRootUri = location.rootUri != null,
+                            mounted = location.mounted,
+                            needsUserGrant = location.needsUserGrant,
+                            isInternal = location.kind == StorageLocationKind.INTERNAL,
+                            requiresAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+                            allFilesAccessGranted = allFilesAccessGranted
+                        )) {
+                            com.akitech.akifiles.navigation.DashboardStorageAction.OPEN_ROOT -> {
+                                rootUri = location.rootUri
+                                errorMessage = null
+                            }
+                            com.akitech.akifiles.navigation.DashboardStorageAction.REQUEST_ALL_FILES_ACCESS -> {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                    data = Uri.parse("package:" + context.packageName)
+                                }
+                                runCatching { allFilesAccessSettings.launch(intent) }.onFailure {
+                                    runCatching { allFilesAccessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                }
+                            }
+                            com.akitech.akifiles.navigation.DashboardStorageAction.PICK_FOLDER -> {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Select the root folder for " + location.name + " to open this location.",
+                                    android.widget.Toast.LENGTH_LONG
+                                ).show()
+                                folderPicker.launch(null)
+                            }
+                        }
                     },
                     onOpenRecentFile = { file ->
                         when (FileOpenRouter.resolve(file.document.type, file.document.name).viewer) {
