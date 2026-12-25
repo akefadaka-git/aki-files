@@ -3,7 +3,7 @@ name: Android CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feat/universal-storage-dashboard-m1]
 
 concurrency:
   group: aki-files-android-ci
@@ -103,7 +103,7 @@ jobs:
           script: adb shell locksettings set-pin 1234 && ./gradlew --no-daemon connectedDebugAndroidTest
 
       - name: Preserve JUnit results (API 29)
-        if: success()
+        if: always()
         run: |
           mkdir -p artifacts/androidTest/api29
           cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api29/
@@ -121,10 +121,70 @@ jobs:
           disable-linux-hw-accel: false
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: adb shell locksettings set-pin 1234 && adb shell input keyevent 224 && sleep 2 && adb shell input swipe 540 1600 540 400 800 && sleep 2 && adb shell input keyevent 8 9 10 11 66 && sleep 2 && ./gradlew --no-daemon connectedDebugAndroidTest; test_status=$?; mkdir -p artifacts/androidTest/api35; if [ -d app/build/outputs/androidTest-results/connected/debug ]; then cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api35/; fi; if [ -d app/build/reports/androidTests/connected/debug ]; then mkdir -p artifacts/androidTest/api35/report; cp -R app/build/reports/androidTests/connected/debug/. artifacts/androidTest/api35/report/; fi; adb logcat -d -v threadtime > artifacts/androidTest/api35/logcat.txt 2>&1 || true; adb shell dumpsys activity activities > artifacts/androidTest/api35/activities.txt 2>&1 || true; find artifacts/androidTest/api35 -type f -print; grep -R -n -E "failure|Failure|Exception|FATAL EXCEPTION|INSTRUMENTATION_FAILED" artifacts/androidTest/api35 || true; exit "$test_status"
+          script: |
+            set +e
+            mkdir -p artifacts/androidTest/api35
+            preflight_status=0
+            echo "=== Configure and verify emulator credential ==="
+            adb shell locksettings set-pin 1234
+            set_pin_status=$?
+            adb shell locksettings verify --old 1234 > artifacts/androidTest/api35/credential-verification.txt 2>&1
+            credential_status=$?
+            if [ "$set_pin_status" -ne 0 ] || [ "$credential_status" -ne 0 ]; then
+              echo "Credential setup/verification failed (set-pin=$set_pin_status verify=$credential_status)" | tee artifacts/androidTest/api35/preflight-failure.txt
+              preflight_status=1
+            fi
+            if [ "$preflight_status" -eq 0 ]; then
+              adb shell input keyevent 26
+              sleep 2
+              adb shell input keyevent 82
+              sleep 2
+              adb shell input text 1234
+              adb shell input keyevent 66
+            fi
+            if [ "$preflight_status" -eq 0 ]; then
+              keyguard_ok=0
+              for attempt in $(seq 1 30); do
+                adb shell dumpsys window > artifacts/androidTest/api35/window-preflight.txt 2>&1
+                if grep -q 'mKeyguardShowing=false' artifacts/androidTest/api35/window-preflight.txt; then keyguard_ok=1; break; fi
+                sleep 2
+              done
+              if [ "$keyguard_ok" -ne 1 ]; then
+                echo "Preflight failed: mKeyguardShowing=false not observed within 60 seconds." | tee artifacts/androidTest/api35/preflight-failure.txt
+                preflight_status=1
+              fi
+            fi
+            if [ "$preflight_status" -eq 0 ]; then
+              resumed_ok=0
+              for attempt in $(seq 1 30); do
+                adb shell dumpsys activity activities > artifacts/androidTest/api35/activities-preflight.txt 2>&1
+                if grep -E -q 'mResumedActivity: ActivityRecord|topResumedActivity=ActivityRecord' artifacts/androidTest/api35/activities-preflight.txt; then resumed_ok=1; break; fi
+                sleep 2
+              done
+              if [ "$resumed_ok" -ne 1 ]; then
+                echo "Preflight failed: no resumed ActivityRecord observed within 60 seconds." | tee artifacts/androidTest/api35/preflight-failure.txt
+                preflight_status=1
+              fi
+            fi
+            if [ "$preflight_status" -eq 0 ]; then
+              echo "API 35 unlock preflight passed; starting instrumentation."
+              ./gradlew --no-daemon connectedDebugAndroidTest
+              test_status=$?
+            else
+              echo "Instrumentation not started because API 35 preflight failed."
+              test_status=1
+            fi
+            adb shell dumpsys window > artifacts/androidTest/api35/window-final.txt 2>&1
+            adb shell dumpsys activity activities > artifacts/androidTest/api35/activities-final.txt 2>&1
+            adb logcat -d -v threadtime > artifacts/androidTest/api35/logcat.txt 2>&1
+            cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api35/ 2>/dev/null || true
+            cp -R app/build/reports/androidTests/connected/debug/. artifacts/androidTest/api35/report/ 2>/dev/null || true
+            find artifacts/androidTest/api35 -maxdepth 3 -type f -print
+            if [ "$preflight_status" -ne 0 ]; then exit 1; fi
+            exit "$test_status"
 
       - name: Preserve JUnit results (API 35)
-        if: success()
+        if: always()
         run: |
           mkdir -p artifacts/androidTest/api35
           cp -R app/build/outputs/androidTest-results/connected/debug/. artifacts/androidTest/api35/
@@ -141,6 +201,7 @@ jobs:
           retention-days: 7
 
       - name: Prepare physical-device test package
+        if: always()
         run: |
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
@@ -155,6 +216,7 @@ jobs:
           } > app/build/outputs/apk/debug/BUILD_INFO.txt
 
       - name: Upload debug APK for physical-device acceptance
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: aki-files-physical-test-apk
