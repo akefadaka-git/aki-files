@@ -19,6 +19,27 @@ data class AppStrings private constructor(
     val openNavigation: String,
     val languageLabel: String
 ) {
+
+    fun destinationTitle(destination: AppDestination): String = when (destination) {
+        AppDestination.DASHBOARD -> dashboard
+        AppDestination.STORAGE -> storage
+        AppDestination.ANALYSIS -> analysis
+        AppDestination.VAULT -> vault
+        AppDestination.FILE_SHARE -> fileShare
+        AppDestination.SETTINGS -> settings
+        AppDestination.HELP -> help
+    }
+
+    fun destinationDescription(destination: AppDestination): String = when (destination) {
+        AppDestination.DASHBOARD -> if (this == Amharic) "የሥራ ቦታዎን አጠቃላይ ሁኔታ ይመልከቱ" else "Your workspace overview"
+        AppDestination.STORAGE -> if (this == Amharic) "ፋይሎችንና አቃፊዎችን ያስሱ" else "Browse files and folders"
+        AppDestination.ANALYSIS -> if (this == Amharic) "የማከማቻዎን ሁኔታ ይረዱ" else "Understand your storage"
+        AppDestination.VAULT -> if (this == Amharic) "የግል ፋይሎችን ይጠብቁ" else "Protected private files"
+        AppDestination.FILE_SHARE -> if (this == Amharic) "ፋይሎችን ይላኩና ይቀበሉ" else "Send and receive files"
+        AppDestination.SETTINGS -> if (this == Amharic) "የመተግበሪያውን ተሞክሮ ያስተዳድሩ" else "Control your app experience"
+        AppDestination.HELP -> if (this == Amharic) "መመሪያና ድጋፍ" else "Guides and support"
+    }
+
     companion object {
         val Amharic = AppStrings(
             dashboard = "ዳሽቦርድ",
