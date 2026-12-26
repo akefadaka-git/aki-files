@@ -17,7 +17,9 @@ data class AppStrings private constructor(
     val workspaceTagline: String,
     val privacyFooter: String,
     val openNavigation: String,
-    val languageLabel: String
+    val languageLabel: String,
+    val englishLanguage: String,
+    val amharicLanguage: String
 ) {
 
     fun destinationTitle(destination: AppDestination): String = when (destination) {
@@ -53,7 +55,9 @@ data class AppStrings private constructor(
             workspaceTagline = "የግልነት ቅድሚያ የሚሰጥ የፋይል ሥራ ቦታ",
             privacyFooter = "በመሣሪያዎ ላይ ብቻ · ግላዊነት በንድፍ",
             openNavigation = "የአሰሳ ምናሌን ክፈት",
-            languageLabel = "ቋንቋ"
+            languageLabel = "ቋንቋ",
+            englishLanguage = "English",
+            amharicLanguage = "አማርኛ"
         )
 
         val English = AppStrings(
@@ -68,7 +72,9 @@ data class AppStrings private constructor(
             workspaceTagline = "Private-first file workspace",
             privacyFooter = "LOCAL-FIRST · PRIVATE BY DESIGN",
             openNavigation = "Open navigation",
-            languageLabel = "Language"
+            languageLabel = "Language",
+            englishLanguage = "English",
+            amharicLanguage = "Amharic"
         )
 
         fun forLanguage(language: WelcomeLanguage): AppStrings =
