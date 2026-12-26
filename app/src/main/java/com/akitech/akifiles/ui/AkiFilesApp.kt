@@ -121,9 +121,9 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     var parents by storageState.parents
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    val entries = remember { mutableStateListOf<DocumentFile>() }
+    var loading by storageState.loading
+    var errorMessage by storageState.errorMessage
+    val entries = storageState.entries
     val selectedUris = storageState.selectedUris
     val scope = rememberCoroutineScope()
     val lifecycleOwner = context as? LifecycleOwner
@@ -507,14 +507,16 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
 
     LaunchedEffect(currentDocument?.uri, refreshKey) {
         val folder = currentDocument
-        if (folder == null) entries.clear() else {
-            loading = true
-            errorMessage = null
-            val result = withContext(Dispatchers.IO) { runCatching { folder.listFiles().toList() } }
-            entries.clear()
-            result.onSuccess { entries.addAll(it) }
-                .onFailure { errorMessage = "Unable to read this folder. Check that access is still available." }
-            loading = false
+        val generation = storageState.beginFolderLoad(folder?.uri)
+        if (folder != null) {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { folder.listFiles().toList() }
+                }
+                storageState.publishFolderLoad(generation, result)
+            } finally {
+                storageState.finishFolderLoad(generation)
+            }
         }
     }
 
