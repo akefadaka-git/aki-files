@@ -1,5 +1,27 @@
 package com.akitech.akifiles.navigation
 
+enum class AppCopyKey {
+    SETTINGS_STORAGE, SETTINGS_DEFAULT_VIEW, SETTINGS_ITEM_SIZE, SETTINGS_SORT, SETTINGS_GROUP, SETTINGS_FILTER,
+    SETTINGS_ANDROID_PERMISSIONS, SETTINGS_ACCESS_AVAILABLE, SETTINGS_ACCESS_LIMITED, SETTINGS_MANAGE_ACCESS,
+    HELP_QUICK_GUIDE, HELP_BROWSE_TITLE, HELP_BROWSE_BODY, HELP_MANAGE_TITLE, HELP_MANAGE_BODY,
+    HELP_VAULT_TITLE, HELP_VAULT_BODY, HELP_SHARE_TITLE, HELP_SHARE_BODY, HELP_ACCESS_TITLE, HELP_ACCESS_BODY,
+    HELP_OPEN_STORAGE, HELP_OPEN_VAULT, HELP_OPEN_SHARE, HELP_OPEN_SETTINGS,
+    VAULT_SECURE_TITLE, VAULT_UNLOCKED, VAULT_LOCKED_DESCRIPTION, VAULT_STATUS_UNLOCKED, VAULT_STATUS_LOCKED,
+    VAULT_OVERVIEW, VAULT_SECURITY_SETTINGS, VAULT_PRIVATE_SPACE, VAULT_ITEMS_COUNT, VAULT_AUTH_REQUIRED,
+    VAULT_OPEN_ITEMS, VAULT_ADD_FILES, VAULT_ENCRYPTING, VAULT_LOCK_NOW, VAULT_UNLOCK_ACTION,
+    VAULT_LEGACY_TITLE, VAULT_LEGACY_BODY, VAULT_REVIEW_MIGRATE, VAULT_MIGRATING, VAULT_AUTHENTICATION,
+    VAULT_AUTH_BODY, VAULT_NO_PASSWORD, VAULT_AUTO_LOCK, VAULT_AUTO_LOCK_BODY, VAULT_KEYSTORE_NOTE,
+    VAULT_DATA_PROTECTION, VAULT_DATA_PROTECTION_BODY, VAULT_SECURE_FOLDER, VAULT_PRIVATE_NOTICE, VAULT_EMPTY,
+    VAULT_EXPORT, VAULT_DELETE, VAULT_CLOSE, VAULT_LOCK,
+    DIALOG_DELETE_ENCRYPTED, DIALOG_DELETE_ENCRYPTED_BODY, DIALOG_DELETE_SECURE, DIALOG_CANCEL, DIALOG_PROPERTIES,
+    DIALOG_NAME, DIALOG_KIND, DIALOG_SIZE, DIALOG_MODIFIED, DIALOG_LOCATION, DIALOG_READ_WRITE,
+    OPTION_LIST, OPTION_DETAILS, OPTION_TILES, OPTION_CONTENT, OPTION_SMALL, OPTION_MEDIUM, OPTION_LARGE,
+    OPTION_EXTRA_LARGE, OPTION_NAME, OPTION_TYPE, OPTION_SIZE, OPTION_MODIFIED, OPTION_NONE, OPTION_DATE,
+    OPTION_FOLDERS, OPTION_ALL, OPTION_FILES, OPTION_IMAGES, OPTION_VIDEOS, OPTION_AUDIO, OPTION_DOCUMENTS,
+    OPTION_ARCHIVES, OPTION_FOLDERS_FIRST, OPTION_BY_TYPE
+}
+
+
 /**
  * Central application copy for the persistent shell.
  * Keep feature-page copy in this catalog as each feature is migrated to the
@@ -41,6 +63,133 @@ data class AppStrings private constructor(
         AppDestination.SETTINGS -> if (this == Amharic) "የመተግበሪያውን ተሞክሮ ያስተዳድሩ" else "Control your app experience"
         AppDestination.HELP -> if (this == Amharic) "መመሪያና ድጋፍ" else "Guides and support"
     }
+
+
+    fun text(key: AppCopyKey): String {
+        val am = this == Amharic
+        return when (key) {
+            AppCopyKey.SETTINGS_STORAGE -> if (am) "የማከማቻ ቅንብሮች" else "Storage preferences"
+            AppCopyKey.SETTINGS_DEFAULT_VIEW -> if (am) "ነባሪ እይታ" else "Default view"
+            AppCopyKey.SETTINGS_ITEM_SIZE -> if (am) "የንጥል መጠን" else "Item size"
+            AppCopyKey.SETTINGS_SORT -> if (am) "ደርድር በ" else "Sort by"
+            AppCopyKey.SETTINGS_GROUP -> if (am) "ቡድን በ" else "Group by"
+            AppCopyKey.SETTINGS_FILTER -> if (am) "ማጣሪያ" else "Filter"
+            AppCopyKey.SETTINGS_ANDROID_PERMISSIONS -> if (am) "የAndroid ፈቃዶች" else "Android permissions"
+            AppCopyKey.SETTINGS_ACCESS_AVAILABLE -> if (am) "ሰፊ የማከማቻ መዳረሻ ይገኛል።" else "Broad shared-storage access is available."
+            AppCopyKey.SETTINGS_ACCESS_LIMITED -> if (am) "ሰፊ መዳረሻ ጠፍቷል። በAndroid አቃፊ መምረጫ መዳረሻ አሁንም ሊሰራ ይችላል።" else "Broad access is off. Folder access may still work through Android's folder picker."
+            AppCopyKey.SETTINGS_MANAGE_ACCESS -> if (am) "የማከማቻ መዳረሻን ያስተዳድሩ" else "Manage storage access"
+            AppCopyKey.HELP_QUICK_GUIDE -> if (am) "ፈጣን መመሪያ" else "Quick guide"
+            AppCopyKey.HELP_BROWSE_TITLE -> if (am) "ፋይሎችን ያስሱ" else "Browse files"
+            AppCopyKey.HELP_BROWSE_BODY -> if (am) "ማከማቻን ይክፈቱ፣ ቦታ ይምረጡ፣ ከዚያ አቃፊን ይንኩ። ንጥልን ለመምረጥ ረጅም ጊዜ ይጫኑ።" else "Open Storage, choose a location, then tap a folder to enter it. Long-press an item to select it."
+            AppCopyKey.HELP_MANAGE_TITLE -> if (am) "ፋይሎችን ያስተዳድሩ" else "Manage files"
+            AppCopyKey.HELP_MANAGE_BODY -> if (am) "እይታ፣ ደርድር፣ ማጣሪያ እና ቡድን ይጠቀሙ። የተመረጡ ንጥሎችን መቅዳት፣ ማንቀሳቀስ፣ ማጋራት፣ እንደገና መሰየም ወይም መሰረዝ ይችላሉ።" else "Use View, Sort, Filter and Group. Selected items can be copied, moved, shared, renamed or deleted when the provider permits."
+            AppCopyKey.HELP_VAULT_TITLE -> if (am) "የግል ንጥሎችን ይጠብቁ" else "Protect private items"
+            AppCopyKey.HELP_VAULT_BODY -> if (am) "የተመሰጠሩ ንጥሎችን ከማስገባት ወይም ከማስተዳደር በፊት ካዝናን ይክፈቱና የመሣሪያ ማረጋገጫን ያጠናቅቁ።" else "Open Vault and complete device authentication before importing or managing encrypted items."
+            AppCopyKey.HELP_SHARE_TITLE -> if (am) "ፋይሎችን ያጋሩ" else "Share files"
+            AppCopyKey.HELP_SHARE_BODY -> if (am) "በፋይል ማጋራት ውስጥ ፋይል ይምረጡ። የAndroid ማጋሪያ ምናሌ ይከፈታል፤ መድረሻውን የመተግበሪያው ይቆጣጠራል።" else "Choose a file in File Share to open Android's share sheet. The destination app controls delivery."
+            AppCopyKey.HELP_ACCESS_TITLE -> if (am) "የማከማቻ መዳረሻ" else "Storage access"
+            AppCopyKey.HELP_ACCESS_BODY -> if (am) "Android አቃፊ መምረጥ ወይም ልዩ ፈቃድ ሊጠይቅ ይችላል። ፈቃድ ከተሰረዘ ቦታውን እንደገና ይምረጡ።" else "Android may require folder selection or special access. If permission is revoked, select the location again."
+            HELP_OPEN_STORAGE -> if (am) "ማከማቻን ክፈት" else "Open Storage"
+            HELP_OPEN_VAULT -> if (am) "ካዝናን ክፈት" else "Open Vault"
+            HELP_OPEN_SHARE -> if (am) "ፋይል ማጋራትን ክፈት" else "Open File Share"
+            HELP_OPEN_SETTINGS -> if (am) "ቅንብሮችን ክፈት" else "Open Settings"
+            VAULT_SECURE_TITLE -> if (am) "ደህንነቱ የተጠበቀ ካዝና" else "Secure Vault"
+            VAULT_UNLOCKED -> if (am) "ካዝናው ለዚህ የፊት ለፊት ክፍለ ጊዜ ተከፍቷል።" else "Vault is unlocked for this foreground session."
+            VAULT_LOCKED_DESCRIPTION -> if (am) "በAndroid መሣሪያ ማረጋገጫ የሚጠበቅ የግል የተመሰጠረ ቦታ።" else "A private, encrypted space protected by Android device authentication."
+            VAULT_STATUS_UNLOCKED -> if (am) "ተከፍቷል" else "UNLOCKED"
+            VAULT_STATUS_LOCKED -> if (am) "ተቆልፏል" else "LOCKED"
+            VAULT_OVERVIEW -> if (am) "አጠቃላይ እይታ" else "Overview"
+            VAULT_SECURITY_SETTINGS -> if (am) "ደህንነት እና ቅንብሮች" else "Security & settings"
+            VAULT_PRIVATE_SPACE -> if (am) "የግል ቦታዎ" else "Your private space"
+            VAULT_ITEMS_COUNT -> if (am) "$" + "{count} የተመሰጠሩ ንጥሎች በካዝና ውስጥ ተቀምጠዋል።" else "$" + "{count} encrypted item(s) are stored in the Vault."
+            VAULT_AUTH_REQUIRED -> if (am) "የተመሰጠሩ ንጥሎችን ለማየት፣ ለማስገባት፣ ለማውጣት ወይም ለማስተዳደር በመጀመሪያ ያረጋግጡ።" else "Authenticate before viewing, importing, exporting or managing encrypted items."
+            VAULT_OPEN_ITEMS -> if (am) "የካዝና ንጥሎችን ክፈት" else "Open Vault items"
+            VAULT_ADD_FILES -> if (am) "ፋይሎችን ወደ ካዝና ጨምር" else "Add files to Vault"
+            VAULT_ENCRYPTING -> if (am) "የተመረጡ ፋይሎችን በመመስጠር ላይ…" else "Encrypting selected files…"
+            VAULT_LOCK_NOW -> if (am) "ካዝናን አሁን ቆልፍ" else "Lock Vault now"
+            VAULT_UNLOCK_ACTION -> if (am) "በባዮሜትሪክ ወይም በመሣሪያ PIN / የይለፍ ቃል ክፈት" else "Unlock with biometrics or device PIN / password"
+            VAULT_LEGACY_TITLE -> if (am) "የቀድሞ የካዝና ውሂብ ተገኝቷል" else "Legacy Vault data detected"
+            VAULT_LEGACY_BODY -> if (am) "ያሉትን የተመሰጠሩ ንጥሎች ወደ አሁኑ የተጠበቀ ማከማቻ ቅርጸት ያዛውሩ። ማዛወሩ በደህና ካልተጠናቀቀ የመጀመሪያው ውሂብ ይጠበቃል።" else "Migrate existing encrypted items to the current protected storage format. Original data is retained if migration cannot be completed safely."
+            VAULT_REVIEW_MIGRATE -> if (am) "ገምግምና አዛውር" else "Review and migrate"
+            VAULT_MIGRATING -> if (am) "ማዛወር በሂደት ላይ…" else "Migration in progress…"
+            VAULT_AUTHENTICATION -> if (am) "ማረጋገጫ" else "Authentication"
+            VAULT_AUTH_BODY -> if (am) "መክፈት የAndroid BiometricPromptን ይጠቀማል፤ በሚደገፍበት ጊዜ የመሣሪያ ምስክርነትን ያቀርባል።" else "Unlock uses Android BiometricPrompt where supported, with the device credential option."
+            VAULT_NO_PASSWORD -> if (am) "AKI FILES የተለየ የካዝና የይለፍ ቃል አያስቀምጥም ወይም የAndroid ማረጋገጫን አያልፍም።" else "AKI FILES does not store a separate Vault password or bypass Android authentication."
+            VAULT_AUTO_LOCK -> if (am) "ራስ-ሰር መቆለፍ" else "Automatic locking"
+            VAULT_AUTO_LOCK_BODY -> if (am) "ካዝናው ክፍት ሳለ ከዚህ ጊዜ በኋላ ይቆለፋል። AKI FILESን ሲወጡ ወዲያውኑ ይቆለፋል።" else "Lock after this period while the Vault is open. Leaving AKI FILES locks the Vault immediately."
+            VAULT_KEYSTORE_NOTE -> if (am) "የመተግበሪያው ጊዜ ማስተካከያ የAndroid Keystore የማረጋገጫ ጊዜን አያራዝምም።" else "The in-app timeout never extends the Android Keystore authentication window."
+            VAULT_DATA_PROTECTION -> if (am) "የውሂብ ጥበቃ" else "Data protection"
+            VAULT_DATA_PROTECTION_BODY -> if (am) "የካዝና ፋይሎች በማይወጣ የAndroid Keystore ቁልፍ ይመሰጠራሉ። ማረጋገጫ ወይም ቁልፍ ካልተገኘ ካዝናው ተዘግቶ የተመሰጠረውን ውሂብ ይጠብቃል።" else "Vault files remain encrypted with a non-exportable Android Keystore key. If authentication or key access fails, the Vault fails closed and preserves encrypted data."
+            VAULT_SECURE_FOLDER -> if (am) "ደህንነቱ የተጠበቀ አቃፊ" else "Secure Folder"
+            VAULT_PRIVATE_NOTICE -> if (am) "የተመሰጠሩ ንጥሎች በመተግበሪያው የግል ማከማቻ ውስጥ ይቆያሉ። ስሞች ከካዝና ውጭ አይታዩም።" else "Encrypted items stay inside app-private storage. Names are intentionally not exposed outside the vault."
+            VAULT_EMPTY -> if (am) "ገና የተመሰጠሩ ንጥሎች የሉም።" else "No encrypted items yet."
+            VAULT_EXPORT -> if (am) "ወደ ውጭ ላክ" else "Export"
+            VAULT_DELETE -> if (am) "ሰርዝ" else "Delete"
+            VAULT_CLOSE -> if (am) "ዝጋ" else "Close"
+            VAULT_LOCK -> if (am) "ካዝናን ቆልፍ" else "Lock vault"
+            DIALOG_DELETE_ENCRYPTED -> if (am) "የተመሰጠረውን ንጥል ይሰርዙ?" else "Delete encrypted item?"
+            DIALOG_DELETE_ENCRYPTED_BODY -> if (am) "ከትክክለኛ ማረጋገጫ በኋላ የተመረጠው የተመሰጠረ ንጥል በቋሚነት ይወገዳል።" else "This permanently removes the selected encrypted item after a valid authentication check."
+            DIALOG_DELETE_SECURE -> if (am) "በደህንነት ሰርዝ" else "Delete securely"
+            DIALOG_CANCEL -> if (am) "ሰርዝ" else "Cancel"
+            DIALOG_PROPERTIES -> if (am) "ባህሪያት" else "Properties"
+            DIALOG_NAME -> if (am) "ስም" else "Name"
+            DIALOG_KIND -> if (am) "ዓይነት" else "Kind"
+            DIALOG_SIZE -> if (am) "መጠን" else "Size"
+            DIALOG_MODIFIED -> if (am) "የተሻሻለበት" else "Modified"
+            DIALOG_LOCATION -> if (am) "ቦታ" else "Location"
+            DIALOG_READ_WRITE -> if (am) "ማንበብ / መጻፍ" else "Readable / writable"
+            OPTION_LIST -> if (am) "ዝርዝር" else "List"
+            OPTION_DETAILS -> if (am) "ዝርዝር መረጃ" else "Details"
+            OPTION_TILES -> if (am) "ሰቆች" else "Tiles"
+            OPTION_CONTENT -> if (am) "ይዘት" else "Content"
+            OPTION_SMALL -> if (am) "ትንሽ" else "Small"
+            OPTION_MEDIUM -> if (am) "መካከለኛ" else "Medium"
+            OPTION_LARGE -> if (am) "ትልቅ" else "Large"
+            OPTION_EXTRA_LARGE -> if (am) "እጅግ ትልቅ" else "Extra large"
+            OPTION_NAME -> if (am) "ስም" else "Name"
+            OPTION_TYPE -> if (am) "ዓይነት" else "Type"
+            OPTION_SIZE -> if (am) "መጠን" else "Size"
+            OPTION_MODIFIED -> if (am) "የተሻሻለበት" else "Modified"
+            OPTION_NONE -> if (am) "ምንም" else "None"
+            OPTION_DATE -> if (am) "ቀን" else "Date"
+            OPTION_FOLDERS -> if (am) "አቃፊዎች" else "Folders"
+            OPTION_ALL -> if (am) "ሁሉም ንጥሎች" else "All items"
+            OPTION_FILES -> if (am) "ፋይሎች" else "Files"
+            OPTION_IMAGES -> if (am) "ምስሎች" else "Images"
+            OPTION_VIDEOS -> if (am) "ቪዲዮዎች" else "Videos"
+            OPTION_AUDIO -> if (am) "ድምጽ" else "Audio"
+            OPTION_DOCUMENTS -> if (am) "ሰነዶች" else "Documents"
+            OPTION_ARCHIVES -> if (am) "ማህደሮች" else "Archives"
+            OPTION_FOLDERS_FIRST -> if (am) "አቃፊዎች መጀመሪያ" else "Folders first"
+            OPTION_BY_TYPE -> if (am) "በዓይነት" else "File type"
+        }
+    }
+
+    fun optionLabel(value: String): String = text(when (value) {
+        "LIST" -> AppCopyKey.OPTION_LIST
+        "DETAILS" -> AppCopyKey.OPTION_DETAILS
+        "TILES" -> AppCopyKey.OPTION_TILES
+        "CONTENT" -> AppCopyKey.OPTION_CONTENT
+        "SMALL" -> AppCopyKey.OPTION_SMALL
+        "MEDIUM" -> AppCopyKey.OPTION_MEDIUM
+        "LARGE" -> AppCopyKey.OPTION_LARGE
+        "EXTRA_LARGE" -> AppCopyKey.OPTION_EXTRA_LARGE
+        "NAME" -> AppCopyKey.OPTION_NAME
+        "TYPE" -> AppCopyKey.OPTION_TYPE
+        "SIZE" -> AppCopyKey.OPTION_SIZE
+        "MODIFIED" -> AppCopyKey.OPTION_MODIFIED
+        "NONE" -> AppCopyKey.OPTION_NONE
+        "DATE" -> AppCopyKey.OPTION_DATE
+        "FOLDERS" -> AppCopyKey.OPTION_FOLDERS
+        "ALL" -> AppCopyKey.OPTION_ALL
+        "FILES" -> AppCopyKey.OPTION_FILES
+        "IMAGES" -> AppCopyKey.OPTION_IMAGES
+        "VIDEOS" -> AppCopyKey.OPTION_VIDEOS
+        "AUDIO" -> AppCopyKey.OPTION_AUDIO
+        "DOCUMENTS" -> AppCopyKey.OPTION_DOCUMENTS
+        "ARCHIVES" -> AppCopyKey.OPTION_ARCHIVES
+        else -> value.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+    })
 
     companion object {
         val Amharic = AppStrings(
