@@ -74,6 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.navigation.AppDestination
+import com.akitech.akifiles.navigation.AppStrings
+import com.akitech.akifiles.navigation.WelcomeLanguage
+import androidx.compose.ui.platform.LocalContext
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageStatistics
 import com.akitech.akifiles.storage.StorageCategory
@@ -104,6 +107,14 @@ internal fun AppShell(
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var language by remember {
+        mutableStateOf(WelcomeLanguage.fromPreference(
+            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                .getString("welcome_language", null)
+        ))
+    }
+    val strings = AppStrings.forLanguage(language)
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -115,11 +126,24 @@ internal fun AppShell(
                         }
                     }
                     Text(AppIdentity.NAME, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("Private-first file workspace", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(strings.workspaceTagline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(strings.languageLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = {
+                            language = WelcomeLanguage.ENGLISH
+                            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                                .edit().putString("welcome_language", language.preferenceValue).apply()
+                        }) { Text("English") }
+                        TextButton(onClick = {
+                            language = WelcomeLanguage.AMHARIC
+                            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                                .edit().putString("welcome_language", language.preferenceValue).apply()
+                        }) { Text("አማርኛ") }
+                    }
                 }
                 AppDestination.values().forEach { item ->
                     NavigationDrawerItem(
-                        label = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text(strings.destinationTitle(item), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         selected = destination == item,
                         icon = { Icon(item.icon, contentDescription = null) },
                         onClick = {
@@ -130,7 +154,7 @@ internal fun AppShell(
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                Text("LOCAL-FIRST  ·  PRIVATE BY DESIGN", Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                Text(strings.privacyFooter, Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -141,15 +165,15 @@ internal fun AppShell(
                     TopAppBar(
                         title = {
                             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(if (destination == AppDestination.SETTINGS) "Settings" else destination.title,
+                                Text(strings.destinationTitle(destination),
                                     style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(destination.description, style = MaterialTheme.typography.labelSmall,
+                                Text(strings.destinationDescription(destination), style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                         },
                         navigationIcon = {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(Icons.Outlined.Menu, contentDescription = "Open navigation")
+                                Icon(Icons.Outlined.Menu, contentDescription = strings.openNavigation)
                             }
                         }
                     )
@@ -157,7 +181,7 @@ internal fun AppShell(
                 }
             },
             bottomBar = {
-                Text("AKI FILES  ·  LOCAL-FIRST", Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+                Text(strings.privacyFooter, Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         ) { padding -> content(padding) }
