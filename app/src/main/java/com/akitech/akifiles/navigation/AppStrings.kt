@@ -13,6 +13,9 @@ enum class AppCopyKey {
     VAULT_AUTH_BODY, VAULT_NO_PASSWORD, VAULT_AUTO_LOCK, VAULT_AUTO_LOCK_BODY, VAULT_KEYSTORE_NOTE,
     VAULT_DATA_PROTECTION, VAULT_DATA_PROTECTION_BODY, VAULT_SECURE_FOLDER, VAULT_PRIVATE_NOTICE, VAULT_EMPTY,
     VAULT_EXPORT, VAULT_DELETE, VAULT_CLOSE, VAULT_LOCK,
+    ABOUT_DESCRIPTION, ABOUT_DEVELOPED_BY, ABOUT_MEDIA_TITLE, ABOUT_MEDIA_BODY, ABOUT_MEDIA_CONSENT,
+    ABOUT_PRIVACY_TITLE, ABOUT_PRIVACY_BODY, ABOUT_VERSION, ABOUT_CALL, ABOUT_EMAIL, ABOUT_CLOSE,
+    DIALOG_NO_PHONE_APP, DIALOG_NO_EMAIL_APP,
     DIALOG_DELETE_ENCRYPTED, DIALOG_DELETE_ENCRYPTED_BODY, DIALOG_DELETE_SECURE, DIALOG_CANCEL, DIALOG_PROPERTIES,
     DIALOG_NAME, DIALOG_KIND, DIALOG_SIZE, DIALOG_MODIFIED, DIALOG_LOCATION, DIALOG_READ_WRITE,
     OPTION_LIST, OPTION_DETAILS, OPTION_TILES, OPTION_CONTENT, OPTION_SMALL, OPTION_MEDIUM, OPTION_LARGE,
@@ -127,6 +130,19 @@ data class AppStrings private constructor(
             VAULT_DELETE -> if (am) "ሰርዝ" else "Delete"
             VAULT_CLOSE -> if (am) "ዝጋ" else "Close"
             VAULT_LOCK -> if (am) "ካዝናን ቆልፍ" else "Lock vault"
+            ABOUT_DESCRIPTION -> if (am) "ለማከማቻ፣ ለፋይል አስተዳደር፣ ለደህንነቱ የተጠበቀ ካዝና እና ለሚዲያ የተዘጋጀ ግላዊነትን ቅድሚያ የሚሰጥ የፋይል ሥራ ቦታ።" else "A private-first file workspace for storage, file management, secure Vault access and intelligent media experiences."
+            ABOUT_DEVELOPED_BY -> if (am) "የተሰራው በ" else "DEVELOPED BY"
+            ABOUT_MEDIA_TITLE -> if (am) "AKI ሚዲያ ማጫወቻ" else "AKI MEDIA PLAYER"
+            ABOUT_MEDIA_BODY -> if (am) "ለምስሎች፣ ለእንቅስቃሴ ምስሎች፣ ለቪዲዮ እና ለድምጽ የጋራ ከመስመር ውጭ የሚሰራ የሚዲያ ተሞክሮ። የሚዲያ ኮር ለAKI FILES እና ለወደፊቱ ራሱን የቻለ AKI Media Player እየተዘጋጀ ነው።" else "A shared, offline-first media experience for images, animated images, video and audio. The media core is being designed for both AKI FILES integration and a future standalone AKI Media Player app."
+            ABOUT_MEDIA_CONSENT -> if (am) "ማጫወትና ማየት በአካባቢያዊ ሁኔታ ይቆያሉ። አማራጭ AI እገዛ የተለየ ሲሆን ፈቃድ ያለውን IROKA ግንኙነት መጠቀም አለበት።" else "Playback and viewing remain local. Optional AI assistance is separate and must use an authorized, consent-based IROKA connection."
+            ABOUT_PRIVACY_TITLE -> if (am) "ግላዊነት እና ደህንነት" else "PRIVACY & SECURITY"
+            ABOUT_PRIVACY_BODY -> if (am) "የማከማቻ መዳረሻ የAndroid ፈቃዶችንና በተጠቃሚ የተመረጡ ቦታዎችን ይከተላል። የካዝና ይዘት የግል ሆኖ ይቆያል፤ በነባሪነት ወደ ይፋዊ ሚዲያ መዝገብ፣ ቋሚ ተራ ወይም AI ጥያቄ አይገባም።" else "Storage access follows Android permissions and user-selected locations. Vault content remains private and is not included in public media indexing, persistent queues or AI requests by default."
+            ABOUT_VERSION -> if (am) "ስሪት 0.1.0  •  Aki Tech PLC" else "Version 0.1.0  •  Aki Tech PLC"
+            ABOUT_CALL -> if (am) "ደውል" else "Call"
+            ABOUT_EMAIL -> if (am) "ኢሜይል" else "Email"
+            ABOUT_CLOSE -> if (am) "ዝጋ" else "Close"
+            DIALOG_NO_PHONE_APP -> if (am) "የስልክ መተግበሪያ አልተገኘም።" else "No phone app is available."
+            DIALOG_NO_EMAIL_APP -> if (am) "የኢሜይል መተግበሪያ አልተገኘም።" else "No email app is available."
             DIALOG_DELETE_ENCRYPTED -> if (am) "የተመሰጠረውን ንጥል ይሰርዙ?" else "Delete encrypted item?"
             DIALOG_DELETE_ENCRYPTED_BODY -> if (am) "ከትክክለኛ ማረጋገጫ በኋላ የተመረጠው የተመሰጠረ ንጥል በቋሚነት ይወገዳል።" else "This permanently removes the selected encrypted item after a valid authentication check."
             DIALOG_DELETE_SECURE -> if (am) "በደህንነት ሰርዝ" else "Delete securely"
