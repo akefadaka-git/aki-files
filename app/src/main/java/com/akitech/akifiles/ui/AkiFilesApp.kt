@@ -42,6 +42,9 @@ import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.navigation.AppDestination
+import com.akitech.akifiles.navigation.AppStrings
+import com.akitech.akifiles.navigation.WelcomeLanguage
+import com.akitech.akifiles.ui.designsystem.AkiModalHeader
 import com.akitech.akifiles.navigation.AppNavigationState
 import com.akitech.akifiles.ui.navigation.AppNavHost
 import com.akitech.akifiles.storage.BuiltInViewer
@@ -684,7 +687,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     }
 
     if (aboutDialog) {
-        AboutAkiFilesDialog(onDismiss = { aboutDialog = false })
+        AboutAkiFilesDialog(language = welcomeLanguage, onDismiss = { aboutDialog = false })
     }
 
     if (showVaultBrowser && vaultUnlocked) {
@@ -2096,11 +2099,11 @@ private fun shareDocumentWithAndroid(context: android.content.Context, document:
     }
 }
 @Composable
-private fun AboutAkiFilesDialog(onDismiss: () -> Unit) {
+private fun AboutAkiFilesDialog(language: WelcomeLanguage, onDismiss: () -> Unit) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("About AKI FILES") },
+        title = { AkiModalHeader(title = AppStrings.forLanguage(language).about) },
         text = {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
