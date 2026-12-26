@@ -5,15 +5,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.akitech.akifiles.navigation.WelcomeLanguage
 
 /** Shared layout and motion values for consistent AKI FILES feature surfaces. */
 object AkiSpacing {
@@ -72,6 +75,46 @@ fun AkiSectionHeader(
             }
         }
         trailing?.invoke()
+    }
+}
+
+@Composable
+fun AkiPageHeader(
+    title: String,
+    supportingText: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(AkiSpacing.xxs)) {
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        supportingText?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun AkiLanguageSwitcher(
+    languageLabel: String,
+    englishLabel: String,
+    amharicLabel: String,
+    selectedLanguage: WelcomeLanguage,
+    onLanguageChange: (WelcomeLanguage) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(languageLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(AkiSpacing.xs)) {
+            TextButton(onClick = { onLanguageChange(WelcomeLanguage.ENGLISH) }) {
+                Text(englishLabel, fontWeight = if (selectedLanguage == WelcomeLanguage.ENGLISH) FontWeight.Bold else FontWeight.Normal)
+            }
+            TextButton(onClick = { onLanguageChange(WelcomeLanguage.AMHARIC) }) {
+                Text(amharicLabel, fontWeight = if (selectedLanguage == WelcomeLanguage.AMHARIC) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
     }
 }
 
