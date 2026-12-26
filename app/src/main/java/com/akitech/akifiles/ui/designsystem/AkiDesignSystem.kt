@@ -93,6 +93,20 @@ fun AkiPageHeader(
 }
 
 @Composable
+fun AkiModalHeader(
+    title: String,
+    supportingText: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(AkiSpacing.xxs)) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        supportingText?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
 fun AkiLanguageSwitcher(
     languageLabel: String,
     englishLabel: String,
