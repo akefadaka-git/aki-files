@@ -76,6 +76,8 @@ import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.navigation.AppDestination
 import com.akitech.akifiles.navigation.AppStrings
 import com.akitech.akifiles.navigation.WelcomeLanguage
+import com.akitech.akifiles.ui.designsystem.AkiPanel
+import com.akitech.akifiles.ui.designsystem.AkiPageFooter
 import androidx.compose.ui.platform.LocalContext
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageStatistics
@@ -126,7 +128,10 @@ internal fun AppShell(
                         }
                     }
                     Text(AppIdentity.NAME, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(strings.workspaceTagline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AkiPanel(Modifier.fillMaxWidth()) {
+                        Text(strings.workspaceTagline, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(strings.languageLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = {
@@ -181,8 +186,7 @@ internal fun AppShell(
                 }
             },
             bottomBar = {
-                Text(strings.privacyFooter, Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AkiPageFooter(strings.privacyFooter)
             }
         ) { padding -> content(padding) }
     }
