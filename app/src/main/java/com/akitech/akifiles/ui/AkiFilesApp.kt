@@ -43,6 +43,7 @@ import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.navigation.AppDestination
 import com.akitech.akifiles.navigation.AppStrings
+import com.akitech.akifiles.navigation.AppCopyKey
 import com.akitech.akifiles.navigation.WelcomeLanguage
 import com.akitech.akifiles.ui.designsystem.AkiModalHeader
 import com.akitech.akifiles.navigation.AppNavigationState
@@ -693,12 +694,12 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     if (showVaultBrowser && vaultUnlocked) {
         AlertDialog(
             onDismissRequest = { showVaultBrowser = false },
-            title = { Text("Secure Folder") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_SECURE_FOLDER)) },
             text = {
                 Column(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Encrypted items stay inside app-private storage. Names are intentionally not exposed outside the vault.")
+                    Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_PRIVATE_NOTICE))
                     if (vaultItems.isEmpty()) {
-                        Text("No encrypted items yet.")
+                        Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_EMPTY))
                     } else {
                         LazyColumn {
                             items(vaultItems, key = { it.id }) { item ->
@@ -713,20 +714,20 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                     TextButton(onClick = {
                                         vaultExportTarget = item.id
                                         vaultExportPicker.launch("AKI-Secure-" + item.id.take(8) + ".bin")
-                                    }) { Text("Export") }
-                                    TextButton(onClick = { vaultDeleteTarget = item.id }) { Text("Delete") }
+                                    }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_EXPORT)) }
+                                    TextButton(onClick = { vaultDeleteTarget = item.id }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_DELETE)) }
                                 }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_CLOSE)) } },
             dismissButton = {
                 TextButton(onClick = {
                     showVaultBrowser = false
                     VaultSession.lock()
-                }) { Text("Lock vault") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_LOCK)) }
             }
         )
     }
@@ -734,8 +735,8 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     vaultDeleteTarget?.let { itemId ->
         AlertDialog(
             onDismissRequest = { vaultDeleteTarget = null },
-            title = { Text("Delete encrypted item?") },
-            text = { Text("This permanently removes the selected encrypted item after a valid authentication check.") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_ENCRYPTED)) },
+            text = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_ENCRYPTED_BODY)) },
             confirmButton = {
                 TextButton(onClick = {
                     vaultDeleteTarget = null
@@ -751,28 +752,28 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                             vaultError = it.message ?: "The secure item could not be deleted. Unlock again if the session expired."
                         }
                     }
-                }) { Text("Delete securely") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_SECURE)) }
             },
-            dismissButton = { TextButton(onClick = { vaultDeleteTarget = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { vaultDeleteTarget = null }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
     propertiesTarget?.let { item ->
         AlertDialog(
             onDismissRequest = { propertiesTarget = null },
-            title = { Text("Properties") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_PROPERTIES)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PropertyLine("Name", item.name ?: "Unknown")
-                    PropertyLine("Kind", if (item.isDirectory) "Folder" else fileType(item))
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_NAME), item.name ?: "Unknown")
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_KIND), if (item.isDirectory) "Folder" else fileType(item))
                     PropertyLine("MIME", item.type ?: "Not provided")
-                    PropertyLine("Size", if (item.isDirectory) "Provider-dependent" else formatSize(item.length()))
-                    PropertyLine("Modified", if (item.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.lastModified())) else "Not provided")
-                    PropertyLine("Location", item.uri.toString())
-                    PropertyLine("Readable / writable", item.canRead().toString() + " / " + item.canWrite().toString())
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_SIZE), if (item.isDirectory) "Provider-dependent" else formatSize(item.length()))
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MODIFIED), if (item.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.lastModified())) else "Not provided")
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_LOCATION), item.uri.toString())
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_READ_WRITE), item.canRead().toString() + " / " + item.canWrite().toString())
                 }
             },
-            confirmButton = { TextButton(onClick = { propertiesTarget = null }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { propertiesTarget = null }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_CLOSE)) } }
         )
     }
 
@@ -1208,6 +1209,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
             }
             AppDestination.VAULT -> VaultDashboardPage(
                 contentPadding = padding,
+                strings = AppStrings.forLanguage(welcomeLanguage),
                 unlocked = vaultUnlocked,
                 itemCount = vaultItems.size,
                 autoLockSeconds = vaultAutoLockSeconds,
@@ -1269,9 +1271,10 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                 { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply { data = Uri.parse("package:" + context.packageName) }
                     allFilesAccessSettings.launch(intent)
-                } }, { aboutDialog = true }, padding)
+                } }, { aboutDialog = true }, AppStrings.forLanguage(welcomeLanguage), padding)
             AppDestination.HELP -> HelpPage({ navigationState = navigationState.returnToStorage() }, { navigationState = navigationState.navigate(AppDestination.VAULT) },
-                { navigationState = navigationState.navigate(AppDestination.SETTINGS) }, { navigationState = navigationState.navigate(AppDestination.FILE_SHARE) }, padding)
+                { navigationState = navigationState.navigate(AppDestination.SETTINGS) }, { navigationState = navigationState.navigate(AppDestination.FILE_SHARE) },
+                AppStrings.forLanguage(welcomeLanguage), padding)
             }
         }
     }
