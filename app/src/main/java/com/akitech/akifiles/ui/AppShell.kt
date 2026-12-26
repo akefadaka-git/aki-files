@@ -78,7 +78,8 @@ import com.akitech.akifiles.navigation.AppStrings
 import com.akitech.akifiles.navigation.WelcomeLanguage
 import com.akitech.akifiles.ui.designsystem.AkiPanel
 import com.akitech.akifiles.ui.designsystem.AkiPageFooter
-import androidx.compose.ui.platform.LocalContext
+import com.akitech.akifiles.ui.designsystem.AkiPageHeader
+import com.akitech.akifiles.ui.designsystem.AkiLanguageSwitcher
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageStatistics
 import com.akitech.akifiles.storage.StorageCategory
@@ -103,19 +104,14 @@ internal fun initialAppDestination(): AppDestination = AppDestination.STORAGE
 @Composable
 internal fun AppShell(
     destination: AppDestination,
+    language: WelcomeLanguage,
+    onLanguageChange: (WelcomeLanguage) -> Unit,
     onDestinationSelected: (AppDestination) -> Unit,
     storageHeader: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    var language by remember {
-        mutableStateOf(WelcomeLanguage.fromPreference(
-            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
-                .getString("welcome_language", null)
-        ))
-    }
     val strings = AppStrings.forLanguage(language)
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -132,19 +128,13 @@ internal fun AppShell(
                         Text(strings.workspaceTagline, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(strings.languageLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = {
-                            language = WelcomeLanguage.ENGLISH
-                            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
-                                .edit().putString("welcome_language", language.preferenceValue).apply()
-                        }) { Text("English") }
-                        TextButton(onClick = {
-                            language = WelcomeLanguage.AMHARIC
-                            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
-                                .edit().putString("welcome_language", language.preferenceValue).apply()
-                        }) { Text("አማርኛ") }
-                    }
+                    AkiLanguageSwitcher(
+                        languageLabel = strings.languageLabel,
+                        englishLabel = strings.englishLanguage,
+                        amharicLabel = strings.amharicLanguage,
+                        selectedLanguage = language,
+                        onLanguageChange = onLanguageChange
+                    )
                 }
                 AppDestination.values().forEach { item ->
                     NavigationDrawerItem(
@@ -169,12 +159,10 @@ internal fun AppShell(
                 Column {
                     TopAppBar(
                         title = {
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(strings.destinationTitle(destination),
-                                    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(strings.destinationDescription(destination), style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            }
+                            AkiPageHeader(
+                                title = strings.destinationTitle(destination),
+                                supportingText = strings.destinationDescription(destination)
+                            )
                         },
                         navigationIcon = {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
