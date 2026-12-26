@@ -775,6 +775,12 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
 
     AppShell(
         destination = activeDestination,
+        language = welcomeLanguage,
+        onLanguageChange = { selected ->
+            welcomeLanguage = selected
+            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                .edit().putString("welcome_language", selected.preferenceValue).apply()
+        },
         onDestinationSelected = { destination ->
             navigationState = navigationState.navigate(destination)
             selectedUris.clear()
