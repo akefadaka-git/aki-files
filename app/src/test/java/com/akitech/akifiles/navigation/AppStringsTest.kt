@@ -18,6 +18,27 @@ class AppStringsTest {
     }
 
     @Test
+    fun languageNamesAreAvailableForBothCatalogs() {
+        assertEquals("English", AppStrings.Amharic.englishLanguage)
+        assertEquals("አማርኛ", AppStrings.Amharic.amharicLanguage)
+        assertEquals("English", AppStrings.English.englishLanguage)
+        assertEquals("Amharic", AppStrings.English.amharicLanguage)
+    }
+
+    @Test
+    fun everyTopLevelDestinationHasLocalizedTitleAndDescription() {
+        WelcomeLanguage.values().forEach { language ->
+            val strings = AppStrings.forLanguage(language)
+            AppDestination.values().forEach { destination ->
+                assertEquals(false, strings.destinationTitle(destination).isBlank())
+                assertEquals(false, strings.destinationDescription(destination).isBlank())
+            }
+        }
+        assertEquals("ካዝና", AppStrings.Amharic.destinationTitle(AppDestination.VAULT))
+        assertEquals("Vault", AppStrings.English.destinationTitle(AppDestination.VAULT))
+    }
+
+    @Test
     fun amharicIsTheApplicationDefault() {
         assertEquals(AppStrings.Amharic, AppStrings.forLanguage(WelcomeLanguage.fromPreference(null)))
     }
