@@ -74,29 +74,37 @@ fun FileThumbnail(
         val route = FileOpenRouter.resolve(document.type, document.name)
         if (route.viewer !in setOf(BuiltInViewer.IMAGE, BuiltInViewer.VIDEO, BuiltInViewer.AUDIO, BuiltInViewer.PDF)) return@LaunchedEffect
         try {
-            bitmap = withContext(Dispatchers.IO) {
+            bitmap = decodeThumbnailWithOwnership {
                 when (route.viewer) {
                     BuiltInViewer.IMAGE -> decodeImageThumbnail(context, document.uri)
                     BuiltInViewer.PDF -> {
                         val descriptor = context.contentResolver.openFileDescriptor(document.uri, "r")
-                            ?: return@withContext null
-                        descriptor.use { parcelFile ->
-                            PdfRenderer(parcelFile).use { renderer ->
-                                if (renderer.pageCount <= 0) {
-                                    null
-                                } else {
-                                    renderer.openPage(0).use { page ->
-                                        val scale = minOf(
-                                            THUMBNAIL_MAX_EDGE.toFloat() / page.width,
-                                            THUMBNAIL_MAX_EDGE.toFloat() / page.height,
-                                            1f
-                                        )
-                                        val width = (page.width * scale).toInt().coerceAtLeast(1)
-                                        val height = (page.height * scale).toInt().coerceAtLeast(1)
-                                        val pageBitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                                        pageBitmap.eraseColor(Color.WHITE)
-                                        page.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                        pageBitmap
+                        if (descriptor == null) {
+                            null
+                        } else {
+                            descriptor.use { parcelFile ->
+                                PdfRenderer(parcelFile).use { renderer ->
+                                    if (renderer.pageCount <= 0) {
+                                        null
+                                    } else {
+                                        renderer.openPage(0).use { page ->
+                                            val scale = minOf(
+                                                THUMBNAIL_MAX_EDGE.toFloat() / page.width,
+                                                THUMBNAIL_MAX_EDGE.toFloat() / page.height,
+                                                1f
+                                            )
+                                            val width = (page.width * scale).toInt().coerceAtLeast(1)
+                                            val height = (page.height * scale).toInt().coerceAtLeast(1)
+                                            val pageBitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                                            try {
+                                                pageBitmap.eraseColor(Color.WHITE)
+                                                page.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                                pageBitmap
+                                            } catch (failure: Throwable) {
+                                                pageBitmap.recycle()
+                                                throw failure
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -146,6 +154,28 @@ fun FileThumbnail(
         } else {
             FileTypeIcon(fallback, Modifier.fillMaxSize(0.62f))
         }
+    }
+}
+
+/**
+ * Keeps ownership of a decoded bitmap until it is safely returned to the
+ * composable. withContext has prompt cancellation when dispatching its result
+ * back to the caller; a bitmap completed just before cancellation must not be
+ * abandoned without recycling.
+ */
+internal suspend fun decodeThumbnailWithOwnership(decode: () -> Bitmap?): Bitmap? {
+    var pendingBitmap: Bitmap? = null
+    try {
+        val decoded = withContext(Dispatchers.IO) {
+            decode().also { pendingBitmap = it }
+        }
+        // No suspension occurs between receiving the result and transferring
+        // ownership to the caller.
+        pendingBitmap = null
+        return decoded
+    } catch (cancelled: CancellationException) {
+        pendingBitmap?.let { if (!it.isRecycled) it.recycle() }
+        throw cancelled
     }
 }
 
