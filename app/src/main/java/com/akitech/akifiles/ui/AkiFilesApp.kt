@@ -2166,41 +2166,41 @@ private fun AboutAkiFilesDialog(language: WelcomeLanguage, onDismiss: () -> Unit
 @Composable
 private fun SettingsPage(viewMode: String, itemScale: String, sortMode: String, groupMode: String, filterMode: String, allFilesAccessGranted: Boolean,
     onViewMode: (String) -> Unit, onItemScale: (String) -> Unit, onSortMode: (String) -> Unit, onGroupMode: (String) -> Unit, onFilterMode: (String) -> Unit,
-    onRequestAccess: () -> Unit, onAbout: () -> Unit, contentPadding: PaddingValues) {
+    onRequestAccess: () -> Unit, onAbout: () -> Unit, strings: AppStrings, contentPadding: PaddingValues) {
     Column(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Storage preferences", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        SettingsChoice("Default view", viewMode, listOf("LIST","DETAILS","TILES","CONTENT"), onViewMode)
-        SettingsChoice("Item size", itemScale, listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE"), onItemScale)
-        SettingsChoice("Sort by", sortMode, listOf("NAME","TYPE","SIZE","MODIFIED"), onSortMode)
-        SettingsChoice("Group by", groupMode, listOf("NONE","TYPE","DATE","FOLDERS"), onGroupMode)
-        SettingsChoice("Filter", filterMode, listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES"), onFilterMode)
-        Divider(); Text("Android permissions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(if (allFilesAccessGranted) "Broad shared-storage access is available." else "Broad access is off. Folder access may still work through Android's folder picker.", style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onRequestAccess, modifier = Modifier.fillMaxWidth()) { Text("Manage storage access") }
-        OutlinedButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text("About AKI FILES") }
+        Text(strings.text(AppCopyKey.SETTINGS_STORAGE), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_DEFAULT_VIEW), viewMode, listOf("LIST","DETAILS","TILES","CONTENT"), strings, onViewMode)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_ITEM_SIZE), itemScale, listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE"), strings, onItemScale)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_SORT), sortMode, listOf("NAME","TYPE","SIZE","MODIFIED"), strings, onSortMode)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_GROUP), groupMode, listOf("NONE","TYPE","DATE","FOLDERS"), strings, onGroupMode)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_FILTER), filterMode, listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES"), strings, onFilterMode)
+        Divider(); Text(strings.text(AppCopyKey.SETTINGS_ANDROID_PERMISSIONS), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(if (allFilesAccessGranted) strings.text(AppCopyKey.SETTINGS_ACCESS_AVAILABLE) else strings.text(AppCopyKey.SETTINGS_ACCESS_LIMITED), style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = onRequestAccess, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.SETTINGS_MANAGE_ACCESS)) }
+        OutlinedButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text(strings.about) }
     }
 }
 @Composable
-private fun SettingsChoice(label: String, selected: String, options: List<String>, onSelect: (String) -> Unit) {
+private fun SettingsChoice(label: String, selected: String, options: List<String>, strings: AppStrings, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Column { Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Box {
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(selected.replace('_',' ').lowercase().replaceFirstChar { it.uppercase() }) }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { options.forEach { option -> DropdownMenuItem(text = { Text(option.replace('_',' ').lowercase().replaceFirstChar { it.uppercase() }) }, onClick = { onSelect(option); expanded = false }) } }
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(strings.optionLabel(selected)) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { options.forEach { option -> DropdownMenuItem(text = { Text(strings.optionLabel(option)) }, onClick = { onSelect(option); expanded = false }) } }
     } }
 }
 @Composable
-private fun HelpPage(onStorage: () -> Unit, onVault: () -> Unit, onSettings: () -> Unit, onShare: () -> Unit, contentPadding: PaddingValues) {
+private fun HelpPage(onStorage: () -> Unit, onVault: () -> Unit, onSettings: () -> Unit, onShare: () -> Unit, strings: AppStrings, contentPadding: PaddingValues) {
     Column(Modifier.fillMaxSize().padding(contentPadding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        Text("Quick guide", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        HelpEntry("Browse files", "Open Storage, choose a location, then tap a folder to enter it. Long-press an item to select it.")
-        HelpEntry("Manage files", "Use View, Sort, Filter and Group. Selected items can be copied, moved, shared, renamed or deleted when the provider permits.")
-        HelpEntry("Protect private items", "Open Vault and complete device authentication before importing or managing encrypted items.")
-        HelpEntry("Share files", "Choose a file in File Share to open Android's share sheet. The destination app controls delivery.")
-        HelpEntry("Storage access", "Android may require folder selection or special access. If permission is revoked, select the location again.")
-        OutlinedButton(onClick = onStorage, modifier = Modifier.fillMaxWidth()) { Text("Open Storage") }
-        OutlinedButton(onClick = onVault, modifier = Modifier.fillMaxWidth()) { Text("Open Vault") }
-        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text("Open File Share") }
-        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text("Open Settings") }
+        Text(strings.text(AppCopyKey.HELP_QUICK_GUIDE), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        HelpEntry(strings.text(AppCopyKey.HELP_BROWSE_TITLE), strings.text(AppCopyKey.HELP_BROWSE_BODY))
+        HelpEntry(strings.text(AppCopyKey.HELP_MANAGE_TITLE), strings.text(AppCopyKey.HELP_MANAGE_BODY))
+        HelpEntry(strings.text(AppCopyKey.HELP_VAULT_TITLE), strings.text(AppCopyKey.HELP_VAULT_BODY))
+        HelpEntry(strings.text(AppCopyKey.HELP_SHARE_TITLE), strings.text(AppCopyKey.HELP_SHARE_BODY))
+        HelpEntry(strings.text(AppCopyKey.HELP_ACCESS_TITLE), strings.text(AppCopyKey.HELP_ACCESS_BODY))
+        OutlinedButton(onClick = onStorage, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_STORAGE)) }
+        OutlinedButton(onClick = onVault, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_VAULT)) }
+        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_SHARE)) }
+        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_SETTINGS)) }
     }
 }
 @Composable private fun HelpEntry(title: String, description: String) { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, fontWeight = FontWeight.SemiBold); Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
