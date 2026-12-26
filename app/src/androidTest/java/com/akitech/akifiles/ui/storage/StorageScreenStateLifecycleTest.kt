@@ -1,18 +1,33 @@
 package com.akitech.akifiles.ui.storage
 
+import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.akitech.akifiles.storage.FileType
+import com.akitech.akifiles.ui.FileThumbnail
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StorageScreenStateLifecycleTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
     @Test
     fun beginningNewFolderLoadImmediatelyClearsPreviousFolderEntries() {
         val state = StorageScreenState()
@@ -72,6 +87,52 @@ class StorageScreenStateLifecycleTest {
         assertTrue(state.entries.isEmpty())
         assertFalse(state.loading.value)
         assertNull(state.errorMessage.value)
+    }
+
+    @Test
+    fun folderTransitionRemovesPreviousThumbnailComposable() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val imageFile = File(context.cacheDir, "folder-transition-thumbnail.png")
+        val source = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        try {
+            imageFile.outputStream().use { output ->
+                assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, output))
+            }
+        } finally {
+            source.recycle()
+        }
+
+        try {
+            val document = DocumentFile.fromFile(imageFile)
+            val state = StorageScreenState()
+            val generation = state.beginFolderLoad(Uri.parse("content://aki/folder-a"))
+            state.publishFolderLoad(generation, Result.success(listOf(document)))
+            state.finishFolderLoad(generation)
+
+            composeRule.setContent {
+                MaterialTheme {
+                    Column {
+                        state.entries.forEach { entry ->
+                            FileThumbnail(entry, FileType.IMAGE, Modifier.size(48.dp))
+                        }
+                    }
+                }
+            }
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodes(hasContentDescription("folder-transition-thumbnail.png thumbnail"))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            composeRule.runOnIdle {
+                state.beginFolderLoad(Uri.parse("content://aki/folder-b"))
+            }
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodes(hasContentDescription("folder-transition-thumbnail.png thumbnail"))
+                    .fetchSemanticsNodes().isEmpty()
+            }
+        } finally {
+            imageFile.delete()
+        }
     }
 
     @Test
