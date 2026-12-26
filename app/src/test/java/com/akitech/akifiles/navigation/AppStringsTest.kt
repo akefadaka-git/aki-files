@@ -39,6 +39,30 @@ class AppStringsTest {
     }
 
     @Test
+    fun everyFeatureAndDialogKeyHasBothTranslations() {
+        listOf(AppStrings.Amharic, AppStrings.English).forEach { strings ->
+            AppCopyKey.values().forEach { key ->
+                assertEquals("Missing ${key.name} in ${if (strings == AppStrings.Amharic) "Amharic" else "English"}",
+                    false, strings.text(key).isBlank())
+            }
+        }
+    }
+
+    @Test
+    fun settingsOptionsAreLocalizedAndStable() {
+        assertEquals("ዝርዝር", AppStrings.Amharic.optionLabel("LIST"))
+        assertEquals("List", AppStrings.English.optionLabel("LIST"))
+        assertEquals("እጅግ ትልቅ", AppStrings.Amharic.optionLabel("EXTRA_LARGE"))
+        assertEquals("Extra large", AppStrings.English.optionLabel("EXTRA_LARGE"))
+    }
+
+    @Test
+    fun amharicVaultCountUsesCurrentItemCount() {
+        assertEquals("3 የተመሰጠሩ ንጥሎች በካዝና ውስጥ ተቀምጠዋል。",
+            AppStrings.Amharic.text(AppCopyKey.VAULT_ITEMS_COUNT).replace("{count}", "3"))
+    }
+
+    @Test
     fun amharicIsTheApplicationDefault() {
         assertEquals(AppStrings.Amharic, AppStrings.forLanguage(WelcomeLanguage.fromPreference(null)))
     }
