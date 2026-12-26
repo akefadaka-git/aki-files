@@ -572,8 +572,8 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     if (migrationDialog) {
         AlertDialog(
             onDismissRequest = { if (!migrationBusy) migrationDialog = false },
-            title = { Text("Migrate existing vault items?") },
-            text = { Text("Each legacy item will be authenticated, re-encrypted and verified. Original encrypted data is preserved if migration is interrupted.") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MIGRATE_TITLE)) },
+            text = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MIGRATE_BODY)) },
             confirmButton = {
                 TextButton(enabled = !migrationBusy, onClick = {
                     migrationDialog = false
@@ -592,17 +592,17 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         }.onFailure { migrationMessage = it.message ?: "Migration failed; originals were preserved." }
                         migrationBusy = false
                     }
-                }) { Text(if (migrationBusy) "Migrating…" else "Migrate securely") }
+                }) { Text(if (migrationBusy) AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MIGRATING) else AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MIGRATE_ACTION)) }
             },
-            dismissButton = { TextButton(enabled = !migrationBusy, onClick = { migrationDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(enabled = !migrationBusy, onClick = { migrationDialog = false }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
     if (deleteDialog) {
         AlertDialog(
             onDismissRequest = { deleteDialog = false },
-            title = { Text("Delete selected items?") },
-            text = { Text("Ask the selected storage provider to delete " + selected.size + " item(s). This may not be undoable.") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_SELECTED)) },
+            text = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_SELECTED_BODY).replace("{count}", selected.size.toString())) },
             confirmButton = {
                 TextButton(onClick = {
                     deleteDialog = false
@@ -613,20 +613,20 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         refreshKey++
                         android.widget.Toast.makeText(context, if (failures == 0) "Delete completed." else failures.toString() + " item(s) could not be deleted.", android.widget.Toast.LENGTH_LONG).show()
                     }
-                }) { Text("Delete") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_DELETE)) }
             },
-            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
     if (createDialog) {
         AlertDialog(
             onDismissRequest = { createDialog = false },
-            title = { Text(if (createKind == "folder") "New folder" else "New file") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(if (createKind == "folder") AppCopyKey.DIALOG_NEW_FOLDER else AppCopyKey.DIALOG_NEW_FILE)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (createKind == "file") {
-                        Text("Choose file type")
+                        Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CHOOSE_FILE_TYPE))
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             listOf("TXT" to "text/plain", "MD" to "text/markdown", "CSV" to "text/csv").forEach { pair ->
                                 TextButton(onClick = {
@@ -640,7 +640,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                             }
                         }
                     }
-                    OutlinedTextField(value = createName, onValueChange = { createName = it }, singleLine = true, label = { Text("Name") })
+                    OutlinedTextField(value = createName, onValueChange = { createName = it }, singleLine = true, label = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_NAME)) })
                 }
             },
             confirmButton = {
@@ -661,17 +661,17 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         createName = ""
                         refreshKey++
                     }
-                }) { Text("Create") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CREATE)) }
             },
-            dismissButton = { TextButton(onClick = { createDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { createDialog = false }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
     renameTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Rename item") },
-            text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true, label = { Text("New name") }) },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_RENAME_ITEM)) },
+            text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true, label = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_NEW_NAME)) }) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -681,9 +681,9 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         selectedUris.clear()
                         refreshKey++
                     }
-                }) { Text("Save") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_SAVE)) }
             },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
