@@ -14,4 +14,36 @@ internal class StorageScreenState {
     val currentDocument = mutableStateOf<DocumentFile?>(null)
     val parents = mutableStateOf(emptyList<DocumentFile>())
     val selectedUris = mutableStateListOf<Uri>()
+
+    val entries = mutableStateListOf<DocumentFile>()
+    val loading = mutableStateOf(false)
+    val errorMessage = mutableStateOf<String?>(null)
+
+    private var folderLoadGeneration = 0L
+
+    /**
+     * Starts a new folder listing and immediately detaches entries from the
+     * previous folder so their thumbnail composables can leave composition.
+     */
+    fun beginFolderLoad(folderUri: Uri?): Long {
+        val generation = ++folderLoadGeneration
+        entries.clear()
+        errorMessage.value = null
+        loading.value = folderUri != null
+        return generation
+    }
+
+    /** Publishes a listing only when it still belongs to the latest request. */
+    fun publishFolderLoad(generation: Long, result: Result<List<DocumentFile>>) {
+        if (generation != folderLoadGeneration) return
+        result.onSuccess { entries.addAll(it) }
+            .onFailure {
+                errorMessage.value = "Unable to read this folder. Check that access is still available."
+            }
+    }
+
+    /** A cancelled older request must not change the newer request's loading state. */
+    fun finishFolderLoad(generation: Long) {
+        if (generation == folderLoadGeneration) loading.value = false
+    }
 }
