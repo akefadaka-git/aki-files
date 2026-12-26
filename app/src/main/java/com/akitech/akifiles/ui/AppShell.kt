@@ -249,7 +249,7 @@ internal fun AppWelcomeScreen(
                     val features = if (am) listOf(
                         "⌂ ዳሽቦርድ — የማከማቻዎን አጠቃላይ ሁኔታ ይመልከቱ።",
                         "▣ ማከማቻ — አቃፊዎችን ያስሱ፣ ይፈልጉ እና ያደራጁ።",
-                        "◆ ቫልት — የግል ፋይሎችን በመሣሪያዎ የደህንነት ማረጋገጫ ይጠብቁ።",
+                        "◆ ካዝና — የግል ፋይሎችን በመሣሪያዎ የደህንነት ማረጋገጫ ይጠብቁ።",
                         "⇧ ፋይል ማጋራት — የሚጋሩትን ይምረጡ እና ይቆጣጠሩ።"
                     ) else listOf(
                         "⌂  Dashboard — see your storage overview and useful shortcuts.",
