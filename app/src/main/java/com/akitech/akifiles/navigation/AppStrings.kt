@@ -16,6 +16,10 @@ enum class AppCopyKey {
     ABOUT_DESCRIPTION, ABOUT_DEVELOPED_BY, ABOUT_MEDIA_TITLE, ABOUT_MEDIA_BODY, ABOUT_MEDIA_CONSENT,
     ABOUT_PRIVACY_TITLE, ABOUT_PRIVACY_BODY, ABOUT_VERSION, ABOUT_CALL, ABOUT_EMAIL, ABOUT_CLOSE,
     DIALOG_NO_PHONE_APP, DIALOG_NO_EMAIL_APP,
+    DIALOG_MIGRATE_TITLE, DIALOG_MIGRATE_BODY, DIALOG_MIGRATE_ACTION, DIALOG_MIGRATING,
+    DIALOG_DELETE_SELECTED, DIALOG_DELETE_SELECTED_BODY, DIALOG_NEW_FOLDER, DIALOG_NEW_FILE,
+    DIALOG_CHOOSE_FILE_TYPE, DIALOG_CREATE, DIALOG_RENAME_ITEM, DIALOG_NEW_NAME, DIALOG_SAVE,
+
     DIALOG_DELETE_ENCRYPTED, DIALOG_DELETE_ENCRYPTED_BODY, DIALOG_DELETE_SECURE, DIALOG_CANCEL, DIALOG_PROPERTIES,
     DIALOG_NAME, DIALOG_KIND, DIALOG_SIZE, DIALOG_MODIFIED, DIALOG_LOCATION, DIALOG_READ_WRITE,
     OPTION_LIST, OPTION_DETAILS, OPTION_TILES, OPTION_CONTENT, OPTION_SMALL, OPTION_MEDIUM, OPTION_LARGE,
@@ -143,6 +147,19 @@ data class AppStrings private constructor(
             ABOUT_CLOSE -> if (am) "ዝጋ" else "Close"
             DIALOG_NO_PHONE_APP -> if (am) "የስልክ መተግበሪያ አልተገኘም።" else "No phone app is available."
             DIALOG_NO_EMAIL_APP -> if (am) "የኢሜይል መተግበሪያ አልተገኘም።" else "No email app is available."
+            DIALOG_MIGRATE_TITLE -> if (am) "ያሉትን የካዝና ንጥሎች ያዛውሩ?" else "Migrate existing vault items?"
+            DIALOG_MIGRATE_BODY -> if (am) "እያንዳንዱ የቀድሞ ንጥል ይረጋገጣል፣ እንደገና ይመሰጠራል እና ይረጋገጣል። ማዛወሩ ከተቋረጠ የመጀመሪያው የተመሰጠረ ውሂብ ይጠበቃል።" else "Each legacy item will be authenticated, re-encrypted and verified. Original encrypted data is preserved if migration is interrupted."
+            DIALOG_MIGRATE_ACTION -> if (am) "በደህና አዛውር" else "Migrate securely"
+            DIALOG_MIGRATING -> if (am) "በማዛወር ላይ…" else "Migrating…"
+            DIALOG_DELETE_SELECTED -> if (am) "የተመረጡትን ንጥሎች ይሰርዙ?" else "Delete selected items?"
+            DIALOG_DELETE_SELECTED_BODY -> if (am) "የተመረጡትን {count} ንጥሎች እንዲሰርዝ የማከማቻ አቅራቢውን ይጠይቁ። ይህ ሊመለስ አይችልም።" else "Ask the selected storage provider to delete {count} item(s). This may not be undoable."
+            DIALOG_NEW_FOLDER -> if (am) "አዲስ አቃፊ" else "New folder"
+            DIALOG_NEW_FILE -> if (am) "አዲስ ፋይል" else "New file"
+            DIALOG_CHOOSE_FILE_TYPE -> if (am) "የፋይል ዓይነት ይምረጡ" else "Choose file type"
+            DIALOG_CREATE -> if (am) "ፍጠር" else "Create"
+            DIALOG_RENAME_ITEM -> if (am) "ንጥሉን እንደገና ሰይም" else "Rename item"
+            DIALOG_NEW_NAME -> if (am) "አዲስ ስም" else "New name"
+            DIALOG_SAVE -> if (am) "አስቀምጥ" else "Save"
             DIALOG_DELETE_ENCRYPTED -> if (am) "የተመሰጠረውን ንጥል ይሰርዙ?" else "Delete encrypted item?"
             DIALOG_DELETE_ENCRYPTED_BODY -> if (am) "ከትክክለኛ ማረጋገጫ በኋላ የተመረጠው የተመሰጠረ ንጥል በቋሚነት ይወገዳል።" else "This permanently removes the selected encrypted item after a valid authentication check."
             DIALOG_DELETE_SECURE -> if (am) "በደህንነት ሰርዝ" else "Delete securely"
