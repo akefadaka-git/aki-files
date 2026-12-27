@@ -164,6 +164,8 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     }
     var aboutDialog by remember { mutableStateOf(false) }
     var shareTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var sharePickerActive by rememberSaveable { mutableStateOf(false) }
+    var pendingStorageFolder by remember { mutableStateOf<DocumentFile?>(null) }
     val shareFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             shareTarget = DocumentFile.fromSingleUri(context, uri)
@@ -448,9 +450,13 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     }
 
     LaunchedEffect(rootUri) {
-        currentDocument = runCatching { rootUri?.let { StorageLocationRegistry.resolve(context, it) } }.getOrNull()
-        parents = emptyList()
+        val root = runCatching { rootUri?.let { StorageLocationRegistry.resolve(context, it) } }.getOrNull()
+        val requestedFolder = pendingStorageFolder
+        pendingStorageFolder = null
+        currentDocument = requestedFolder ?: root
+        parents = if (requestedFolder != null && root != null) listOf(root) else emptyList()
         selectedUris.clear()
+        searchQuery = ""
         refreshKey++
     }
 
@@ -1011,6 +1017,19 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                 } else {
                     StorageHomePanel(
                         locations = storageLocations,
+                        sharePickerMode = sharePickerActive,
+                        onSelectFile = { document ->
+                            shareTarget = document
+                            sharePickerActive = false
+                            navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
+                        },
+                        onOpenFolder = { location, folder ->
+                            pendingStorageFolder = folder
+                            rootUri = location.rootUri
+                            statsVisible = false
+                            selectedAnalysisCategory = null
+                            errorMessage = null
+                        },
                         onOpen = { location ->
                             if (location.root != null && !location.needsUserGrant) rootUri = location.rootUri
                             else if (location.kind != StorageLocationKind.INTERNAL &&
@@ -1085,6 +1104,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         TextButton(onClick = { selectedUris.clear() }) { Text("× Cancel") }
                         TextButton(enabled = selected.size == 1, onClick = {
                             shareTarget = selected.singleOrNull()
+                            sharePickerActive = false
                             navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                         }) { Text("Share") }
                         TextButton(onClick = { pendingMove = false; destinationBrowserVisible = true }) { Text("Copy") }
@@ -1151,6 +1171,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                     }
                                     "Share" -> {
                                         shareTarget = document
+                                        sharePickerActive = false
                                         navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                                     }
                                     "Rename" -> { renameTarget = document; renameValue = document.name.orEmpty() }
@@ -1186,6 +1207,10 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                     currentDocument = document
                                     searchQuery = ""
                                     selectedUris.clear()
+                                } else if (sharePickerActive) {
+                                    shareTarget = document
+                                    sharePickerActive = false
+                                    navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                                 } else {
                                     when (FileOpenRouter.resolve(document.type, document.name).viewer) {
                                         BuiltInViewer.TEXT -> textViewer = document
@@ -1261,7 +1286,10 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
             )
             AppDestination.FILE_SHARE -> FileSharePage(
                 selectedDocument = shareTarget,
-                onChooseFile = { navigationState = navigationState.returnToStorage() },
+                onChooseFile = {
+                    sharePickerActive = true
+                    navigationState = navigationState.returnToStorage()
+                },
                 onShareWithAndroid = { document -> shareDocumentWithAndroid(context, document) },
                 onClearSelection = { shareTarget = null },
                 onOpenStorage = { navigationState = navigationState.returnToStorage() },
@@ -1637,6 +1665,9 @@ private fun GlobalDiscoveryPanel(
 @Composable
 private fun StorageHomePanel(
     locations: List<StorageLocation>,
+    sharePickerMode: Boolean,
+    onSelectFile: (DocumentFile) -> Unit,
+    onOpenFolder: (StorageLocation, DocumentFile) -> Unit,
     onOpen: (StorageLocation) -> Unit,
     onAnalyze: (StorageLocation) -> Unit,
     onAddLocation: () -> Unit,
@@ -1658,6 +1689,12 @@ private fun StorageHomePanel(
                 Text("Devices & files", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
             }
             TextButton(onClick=onRefresh) { Text("Refresh") }
+        }
+        if (sharePickerMode) {
+            Card(Modifier.fillMaxWidth()) {
+                Text("Choose a file to add to your share. Open a folder to browse inside it.",
+                    Modifier.padding(12.dp), style=MaterialTheme.typography.bodySmall)
+            }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             locations.forEach { location ->
@@ -1710,7 +1747,9 @@ private fun StorageHomePanel(
                     contentPadding=PaddingValues(bottom=14.dp)) {
                     items(children, key={it.uri.toString()}) { child ->
                         Card(Modifier.fillMaxWidth().clickable {
-                            if(child.isDirectory) onOpen(active) else onOpenFile(child)
+                            if (child.isDirectory) onOpenFolder(active, child)
+                            else if (sharePickerMode) onSelectFile(child)
+                            else onOpenFile(child)
                         }) {
                             Row(Modifier.padding(horizontal=11.dp, vertical=10.dp), verticalAlignment=Alignment.CenterVertically) {
                                 Text(if(child.isDirectory) "▰" else "▤", color=MaterialTheme.colorScheme.primary,
