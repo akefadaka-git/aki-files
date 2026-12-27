@@ -108,7 +108,7 @@ data class AppStrings private constructor(
             AppCopyKey.VAULT_OVERVIEW -> if (am) "አጠቃላይ እይታ" else "Overview"
             AppCopyKey.VAULT_SECURITY_SETTINGS -> if (am) "ደህንነት እና ቅንብሮች" else "Security & settings"
             AppCopyKey.VAULT_PRIVATE_SPACE -> if (am) "የግል ቦታዎ" else "Your private space"
-            AppCopyKey.VAULT_ITEMS_COUNT -> if (am) "$" + "{count} የተመሰጠሩ ንጥሎች በካዝና ውስጥ ተቀምጠዋል።" else "$" + "{count} encrypted item(s) are stored in the Vault."
+            AppCopyKey.VAULT_ITEMS_COUNT -> if (am) "{count} የተመሰጠሩ ንጥሎች በካዝና ውስጥ ተቀምጠዋል።" else "{count} encrypted item(s) are stored in the Vault."
             AppCopyKey.VAULT_AUTH_REQUIRED -> if (am) "የተመሰጠሩ ንጥሎችን ለማየት፣ ለማስገባት፣ ለማውጣት ወይም ለማስተዳደር በመጀመሪያ ያረጋግጡ።" else "Authenticate before viewing, importing, exporting or managing encrypted items."
             AppCopyKey.VAULT_OPEN_ITEMS -> if (am) "የካዝና ንጥሎችን ክፈት" else "Open Vault items"
             AppCopyKey.VAULT_ADD_FILES -> if (am) "ፋይሎችን ወደ ካዝና ጨምር" else "Add files to Vault"
