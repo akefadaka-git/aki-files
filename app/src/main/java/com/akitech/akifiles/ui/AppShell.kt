@@ -2,6 +2,10 @@ package com.akitech.akifiles.ui
 
 import com.akitech.akifiles.storage.FileTypeResolver
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import com.akitech.akifiles.storage.StorageLocationKind
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -354,7 +359,6 @@ internal fun AppWelcomeScreen(
     }
 }
 @Composable
-
 internal fun AppDashboardPage(
     onNavigate: (AppDestination) -> Unit,
     locations: List<StorageLocation>,
@@ -370,262 +374,118 @@ internal fun AppDashboardPage(
     val used = locations.sumOf { it.usedBytes ?: 0L }
     val total = locations.sumOf { it.totalBytes ?: 0L }
     val free = locations.sumOf { it.freeBytes ?: 0L }
-    val usedPercent = if (total > 0L) (used.toDouble() * 100.0 / total).toFloat().coerceIn(0f, 100f) else 0f
-    val dashboardColumns = if (LocalConfiguration.current.screenWidthDp >= 600) 3 else 2
-    val categories = statistics?.categories.orEmpty().filter { it.fileCount > 0 }.sortedByDescending { it.bytes }
-    val downloads = statistics?.files.orEmpty().filter {
-        it.document.parentFile?.name.orEmpty().equals("Download", true) ||
-            it.document.parentFile?.name.orEmpty().equals("Downloads", true)
-    }
-    val recent = statistics?.files.orEmpty().sortedByDescending { it.modifiedAt }.take(6)
-    val groups = listOf(
-        DashboardCategoryGroup("documents", "Documents", "📚", listOf(StorageCategory.PDF, StorageCategory.WORD, StorageCategory.SPREADSHEET, StorageCategory.PRESENTATION, StorageCategory.TEXT, StorageCategory.OTHER_DOCUMENTS)),
-        DashboardCategoryGroup("images", "Images", "🖼️", listOf(StorageCategory.IMAGE)),
-        DashboardCategoryGroup("audio", "Audio", "🎵", listOf(StorageCategory.AUDIO)),
-        DashboardCategoryGroup("video", "Videos", "🎬", listOf(StorageCategory.VIDEO)),
-        DashboardCategoryGroup("archives", "Archives", "🗜️", listOf(StorageCategory.ARCHIVE)),
-        DashboardCategoryGroup("apps", "Apps / APKs", "📦", listOf(StorageCategory.APK)),
-        DashboardCategoryGroup("other", "Other files", "📁", listOf(StorageCategory.OTHER))
+    val columns = if (LocalConfiguration.current.screenWidthDp >= 600) 4 else 3
+    val tiles = listOf(
+        Triple("Downloads", "⇩", AppDestination.STORAGE), Triple("Analysis", "◈", AppDestination.ANALYSIS),
+        Triple("Images", "▧", AppDestination.STORAGE), Triple("Audio", "♫", AppDestination.STORAGE),
+        Triple("Videos", "▷", AppDestination.STORAGE), Triple("Documents", "▤", AppDestination.STORAGE),
+        Triple("Apps", "▣", AppDestination.STORAGE), Triple("New files", "✦", AppDestination.STORAGE),
+        Triple("Cloud", "☁", AppDestination.FILE_SHARE), Triple("Remote", "⌁", AppDestination.FILE_SHARE),
+        Triple("Network", "⌘", AppDestination.FILE_SHARE), Triple("Recycle", "♲", AppDestination.STORAGE)
     )
-    var selectedGroup by remember { mutableStateOf<DashboardCategoryGroup?>(null) }
-    var selectedExtension by remember { mutableStateOf<String?>(null) }
-    BackHandler(enabled = selectedGroup != null) {
-        if (selectedExtension != null) selectedExtension = null else selectedGroup = null
-    }
-    if (selectedGroup != null) {
-        DashboardCategoryExplorer(
-            group = selectedGroup!!,
-            files = statistics?.files.orEmpty().filter { it.category in selectedGroup!!.categories },
-            selectedExtension = selectedExtension,
-            onSelectExtension = { selectedExtension = it },
-            onBack = {
-                if (selectedExtension != null) selectedExtension = null else selectedGroup = null
-            },
-            onOpen = onOpenRecentFile,
-            onOpenWith = onOpenWithFile
-        )
-        return
-    }
-
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val categories = mapOf("Images" to StorageCategory.IMAGE, "Audio" to StorageCategory.AUDIO,
+        "Videos" to StorageCategory.VIDEO, "Documents" to StorageCategory.OTHER_DOCUMENTS,
+        "Apps" to StorageCategory.APK)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Your storage, clearly organized", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("A live overview of accessible locations, files and useful actions.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(15.dp)),
+                contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(40.dp)) {
+                    drawRoundRect(Color(0xFF1D7892), topLeft = androidx.compose.ui.geometry.Offset(size.width*.15f,size.height*.12f),
+                        size = androidx.compose.ui.geometry.Size(size.width*.70f,size.height*.76f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                    drawRoundRect(Color(0xFF83D6D8), topLeft = androidx.compose.ui.geometry.Offset(size.width*.25f,size.height*.23f),
+                        size = androidx.compose.ui.geometry.Size(size.width*.50f,size.height*.53f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+                }
             }
-            androidx.compose.material3.IconButton(onClick = onRefresh) { Text("↻", style = MaterialTheme.typography.titleLarge) }
+            Column(Modifier.weight(1f).padding(start=10.dp)) {
+                Text("AKI FILES", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.ExtraBold)
+                Text("Your files. One workspace.", style=MaterialTheme.typography.labelSmall,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick=onRefresh) { Text("↻", style=MaterialTheme.typography.titleLarge) }
         }
-        Card(shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("💾", style = MaterialTheme.typography.headlineMedium)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text("Storage locations", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("${locations.size} location${if (locations.size == 1) "" else "s"} discovered", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(if (total > 0L) "${dashboardFormatSize(used)} used of ${dashboardFormatSize(total)}" else "Capacity details unavailable",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(if (total > 0L) String.format(Locale.ROOT, "%.0f%%", usedPercent) else "—",
-                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                }
-                if (total > 0L) {
-                    androidx.compose.material3.LinearProgressIndicator(progress = { usedPercent / 100f }, modifier = Modifier.fillMaxWidth())
-                    Row {
-                        Text("Used ${dashboardFormatSize(used)}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
-                        Text("Free ${dashboardFormatSize(free)}", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                if (locations.isEmpty()) {
-                    Text("No storage locations are available yet. Refresh discovery or review Android storage access.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    androidx.compose.material3.TextButton(onClick = onRefresh) { Text("Refresh locations") }
-                }
-                locations.forEach { location ->
-                    val locationStatus = when {
-                        location.needsUserGrant -> "Permission needed"
-                        !location.availabilityKnown -> "Status unknown"
-                        !location.mounted -> "Not connected"
-                        else -> "Available"
-                    }
-                    val capacity = if (location.totalBytes != null && location.freeBytes != null) {
-                        "${dashboardFormatSize(location.usedBytes ?: 0L)} used · ${dashboardFormatSize(location.freeBytes)} free"
-                    } else "Capacity unavailable"
-                    Row(Modifier.fillMaxWidth().clickable { onOpenStorageLocation(location) }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("▣", color = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f).padding(start = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(location.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(locationStatus, style = MaterialTheme.typography.labelSmall,
-                                color = if (location.needsUserGrant || !location.mounted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(capacity, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("STORAGE DEVICES", Modifier.weight(1f), style=MaterialTheme.typography.labelMedium,
+                color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+            TextButton(onClick={onNavigate(AppDestination.STORAGE)}) { Text("View all") }
+        }
+        if (locations.isEmpty()) {
+            Card(Modifier.fillMaxWidth().clickable { onNavigate(AppDestination.STORAGE) }) {
+                Row(Modifier.padding(14.dp), verticalAlignment=Alignment.CenterVertically) {
+                    Text("▣", style=MaterialTheme.typography.headlineMedium, color=MaterialTheme.colorScheme.primary)
+                    Column(Modifier.padding(start=10.dp)) {
+                        Text("No storage devices discovered", fontWeight=FontWeight.SemiBold)
+                        Text("Open Storage to grant access or add a folder.", style=MaterialTheme.typography.labelSmall)
                     }
                 }
             }
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("STORAGE INSIGHTS", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            Text(when { loading -> "Scanning accessible storage…"; statistics == null -> "Not scanned yet"; else -> "${statistics.scannedFiles} files · ${statistics.scannedFolders} folders" },
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (loading) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (statistics != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DashboardSnapshotMetric("FILES", statistics.scannedFiles.toString(), Modifier.weight(1f))
-                DashboardSnapshotMetric("FOLDERS", statistics.scannedFolders.toString(), Modifier.weight(1f))
-                DashboardSnapshotMetric("SCANNED", dashboardFormatSize(statistics.scannedBytes), Modifier.weight(1f))
-            }
-            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Analysis workbench", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text("Switch between device health, all accessible storage, the open folder and individual file details.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    androidx.compose.material3.TextButton(onClick = { onNavigate(AppDestination.ANALYSIS) }) {
-                        Text("Open analysis scopes")
-                    }
-                }
-            }
-        }
-        if (statistics != null && categories.isNotEmpty()) {
-            Card(shape = RoundedCornerShape(18.dp)) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val chartColors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary,
-                        MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.error,
-                        MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.secondaryContainer)
-                    val chartHole = MaterialTheme.colorScheme.surface
-                    Canvas(Modifier.size(142.dp)) {
-                        var angle = -90f
-                        val sum = categories.sumOf { it.bytes }.coerceAtLeast(1L).toFloat()
-                        categories.forEachIndexed { index, item ->
-                            val sweep = (item.bytes.toFloat() / sum * 360f).coerceAtLeast(0f)
-                            drawArc(chartColors[index % chartColors.size], angle, sweep, true)
-                            angle += sweep
-                        }
-                        drawCircle(chartHole, radius = size.minDimension * 0.25f)
-                    }
-                    Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Storage by file type", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        categories.take(5).forEachIndexed { index, item ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Surface(Modifier.size(9.dp), shape = CircleShape, color = chartColors[index % chartColors.size]) {}
-                                Text(item.category.label, modifier = Modifier.weight(1f).padding(start = 6.dp),
-                                    style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(dashboardFormatSize(item.bytes), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                            }
+        } else Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            locations.forEach { location ->
+                Card(Modifier.width(185.dp).clickable { onOpenStorageLocation(location) },
+                    shape=RoundedCornerShape(15.dp)) {
+                    Column(Modifier.padding(11.dp), verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                        Text(if(location.kind==StorageLocationKind.INTERNAL) "▣" else "▤",
+                            style=MaterialTheme.typography.headlineSmall, color=MaterialTheme.colorScheme.primary)
+                        Text(location.name, fontWeight=FontWeight.Bold, maxLines=1, overflow=TextOverflow.Ellipsis)
+                        Text(if(location.needsUserGrant) "Permission needed" else if(location.mounted) "Available" else "Not connected",
+                            style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if(location.totalBytes!=null) "${dashboardFormatSize(location.usedBytes ?: 0L)} / ${dashboardFormatSize(location.totalBytes)}" else "Capacity unavailable",
+                            style=MaterialTheme.typography.labelSmall)
+                        if(location.totalBytes!=null && location.totalBytes>0L) {
+                            LinearProgressIndicator(progress={((location.usedBytes ?: 0L).toFloat()/location.totalBytes.toFloat()).coerceIn(0f,1f)},
+                                Modifier.fillMaxWidth())
                         }
                     }
                 }
             }
-            Card(shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Largest categories", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    categories.take(6).forEach { item ->
-                        val share = if (statistics.scannedBytes > 0L) item.bytes.toFloat() / statistics.scannedBytes else 0f
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(categoryGlyph(item.category.label) + "  " + item.category.label,
-                                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                Text("${item.fileCount} · ${dashboardFormatSize(item.bytes)}", style = MaterialTheme.typography.labelSmall)
-                            }
-                            androidx.compose.material3.LinearProgressIndicator(progress = { share.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            }
-        } else if (statistics == null && !loading) {
-            Card {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Storage analysis is not available yet", fontWeight = FontWeight.SemiBold)
-                    Text("Refresh to scan an accessible storage location. Counts and sizes will only appear after a successful scan.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    androidx.compose.material3.TextButton(onClick = onRefresh) { Text("Scan storage") }
-                }
-            }
         }
-
-        DashboardSectionHeader(
-            title = "BROWSE CATEGORIES",
-            subtitle = "Choose a category, then a file type",
-            trailing = "Tap to explore"
-        )
-        groups.chunked(dashboardColumns).forEach { rowItems ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                rowItems.forEach { group ->
-                    val groupStats = categories.filter { it.category in group.categories }
-                    val count = groupStats.sumOf { it.fileCount }
-                    val bytes = groupStats.sumOf { it.bytes }
-                    val folderCount = statistics?.files.orEmpty().filter { it.category in group.categories }
-                        .mapNotNull { it.document.parentFile?.uri }.distinct().size
-                    Card(Modifier.weight(1f).clickable { selectedGroup = group; selectedExtension = null },
-                        shape = RoundedCornerShape(16.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(group.icon, style = MaterialTheme.typography.headlineMedium)
-                            Text(group.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("$count files · $folderCount folders", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(dashboardFormatSize(bytes), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                repeat(dashboardColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
-            }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Text("BROWSE FILES", Modifier.weight(1f), style=MaterialTheme.typography.labelMedium,
+                color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+            if(loading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth=2.dp)
         }
-
-        DashboardSectionHeader(title = "QUICK ACCESS", subtitle = "Jump directly to a common workspace", trailing = "Shortcuts")
-        val quickTiles = listOf(
-            Triple("Downloads", "⇩", AppDestination.STORAGE),
-            Triple("Storage analysis", "◔", AppDestination.STORAGE),
-            Triple("Analysis workbench", "▤", AppDestination.ANALYSIS),
-            Triple("Secure vault", "▣", AppDestination.VAULT),
-            Triple("File sharing", "⇧", AppDestination.FILE_SHARE),
-            Triple("Settings", "⚙", AppDestination.SETTINGS)
-        )
-        quickTiles.chunked(dashboardColumns).forEach { rowItems ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                rowItems.forEach { tile ->
+        tiles.chunked(columns).forEach { rowTiles ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                rowTiles.forEach { tile ->
                     Card(Modifier.weight(1f).clickable {
-                        if (tile.first == "Storage analysis") onOpenStorageAnalysis() else onNavigate(tile.third)
-                    }) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(tile.second, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-                            Text(tile.first, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(if (tile.first == "Downloads") "${downloads.size} scanned files" else if (tile.first == "Analysis workbench") "Device · storage · folder · file" else "Open workspace",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        when(tile.first) {
+                            "Analysis" -> onOpenStorageAnalysis()
+                            "Downloads", "New files", "Recycle" -> onNavigate(AppDestination.STORAGE)
+                            "Cloud", "Remote", "Network" -> onNavigate(AppDestination.FILE_SHARE)
+                            else -> categories[tile.first]?.let(onOpenCategory) ?: onNavigate(AppDestination.STORAGE)
+                        }
+                    }, shape=RoundedCornerShape(13.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(vertical=10.dp,horizontal=2.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally, verticalArrangement=Arrangement.spacedBy(4.dp)) {
+                            Text(tile.second, style=MaterialTheme.typography.headlineSmall, color=MaterialTheme.colorScheme.primary)
+                            Text(tile.first, style=MaterialTheme.typography.labelSmall, maxLines=1, overflow=TextOverflow.Ellipsis)
+                            if(tile.first in setOf("Cloud","Remote","Network","Recycle"))
+                                Text("Not configured", style=MaterialTheme.typography.labelSmall,
+                                    color=MaterialTheme.colorScheme.onSurfaceVariant, maxLines=1)
                         }
                     }
                 }
+                repeat(columns-rowTiles.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-
-        Text("RECENT FILES", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold)
-        if (recent.isEmpty()) {
-            Text("No recent files in the current scan.", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else recent.forEach { file ->
-            Row(Modifier.fillMaxWidth().clickable { onOpenRecentFile(file) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                FileTypeIcon(FileTypeResolver.resolve(file.document.type, file.document.name, file.document.isDirectory), Modifier.size(28.dp))
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(file.document.name ?: "Unnamed file", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text(file.category.label + " · " + dashboardFormatSize(file.sizeBytes),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card(Modifier.fillMaxWidth().clickable { onNavigate(AppDestination.ANALYSIS) }, shape=RoundedCornerShape(14.dp)) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("WORKSPACE STATUS", style=MaterialTheme.typography.labelSmall,
+                        color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+                    Text(statistics?.let { "${it.scannedFiles} files · ${it.scannedFolders} folders" }
+                        ?: if(loading) "Scanning accessible storage…" else "Analysis not run yet",
+                        style=MaterialTheme.typography.bodyMedium, fontWeight=FontWeight.SemiBold)
+                    if(total>0L) Text("${dashboardFormatSize(used)} used · ${dashboardFormatSize(free)} free",
+                        style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(dashboardFormatSize(file.sizeBytes), style = MaterialTheme.typography.labelSmall)
+                Text("›", style=MaterialTheme.typography.headlineMedium, color=MaterialTheme.colorScheme.primary)
             }
         }
-        if (statistics?.partialReasons?.isNotEmpty() == true) Text("Partial scan: " + statistics.partialReasons.joinToString(" "),
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-        if (statistics?.truncated == true) Text("The scan reached its safety limit. Some files may not be included.",
-            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-        Spacer(Modifier.height(10.dp))
     }
 }
 

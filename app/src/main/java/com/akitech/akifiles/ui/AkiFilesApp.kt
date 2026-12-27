@@ -164,6 +164,8 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     }
     var aboutDialog by remember { mutableStateOf(false) }
     var shareTarget by remember { mutableStateOf<DocumentFile?>(null) }
+    var sharePickerActive by rememberSaveable { mutableStateOf(false) }
+    var pendingStorageFolder by remember { mutableStateOf<DocumentFile?>(null) }
     val shareFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             shareTarget = DocumentFile.fromSingleUri(context, uri)
@@ -250,6 +252,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
         globalDiscoveryVisible = inStorage && globalDiscoveryVisible,
         statisticsVisible = inStorage && statsVisible,
         hasParentFolder = inStorage && parents.isNotEmpty(),
+        filePickerActive = inStorage && sharePickerActive,
         storageRootOpen = inStorage && rootUri != null
     )
     BackHandler(enabled = welcomeCompleted && (backAction != BackNavigationAction.EXIT_APP || activeDestination != AppDestination.STORAGE)) {
@@ -280,6 +283,10 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                 parents = parents.dropLast(1)
                 searchQuery = ""
                 selectedUris.clear()
+            }
+            BackNavigationAction.CANCEL_FILE_PICKER -> {
+                sharePickerActive = false
+                navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
             }
             BackNavigationAction.RETURN_TO_STORAGE_HOME -> {
                 rootUri = null
@@ -448,9 +455,13 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     }
 
     LaunchedEffect(rootUri) {
-        currentDocument = runCatching { rootUri?.let { StorageLocationRegistry.resolve(context, it) } }.getOrNull()
-        parents = emptyList()
+        val root = runCatching { rootUri?.let { StorageLocationRegistry.resolve(context, it) } }.getOrNull()
+        val requestedFolder = pendingStorageFolder
+        pendingStorageFolder = null
+        currentDocument = requestedFolder ?: root
+        parents = if (requestedFolder != null && root != null) listOf(root) else emptyList()
         selectedUris.clear()
+        searchQuery = ""
         refreshKey++
     }
 
@@ -1011,6 +1022,19 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                 } else {
                     StorageHomePanel(
                         locations = storageLocations,
+                        sharePickerMode = sharePickerActive,
+                        onSelectFile = { document ->
+                            shareTarget = document
+                            sharePickerActive = false
+                            navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
+                        },
+                        onOpenFolder = { location, folder ->
+                            pendingStorageFolder = folder
+                            rootUri = location.rootUri
+                            statsVisible = false
+                            selectedAnalysisCategory = null
+                            errorMessage = null
+                        },
                         onOpen = { location ->
                             if (location.root != null && !location.needsUserGrant) rootUri = location.rootUri
                             else if (location.kind != StorageLocationKind.INTERNAL &&
@@ -1044,7 +1068,8 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                             } else folderPicker.launch(null)
                         },
                         allFilesAccessGranted = allFilesAccessGranted,
-                        onRefresh = { locationRefreshKey++ }
+                        onRefresh = { locationRefreshKey++ },
+                        onOpenFile = { openDocument(context, it, scope) }
                     )
                 }
             } else if (statsVisible) {
@@ -1084,6 +1109,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         TextButton(onClick = { selectedUris.clear() }) { Text("× Cancel") }
                         TextButton(enabled = selected.size == 1, onClick = {
                             shareTarget = selected.singleOrNull()
+                            sharePickerActive = false
                             navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                         }) { Text("Share") }
                         TextButton(onClick = { pendingMove = false; destinationBrowserVisible = true }) { Text("Copy") }
@@ -1150,6 +1176,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                     }
                                     "Share" -> {
                                         shareTarget = document
+                                        sharePickerActive = false
                                         navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                                     }
                                     "Rename" -> { renameTarget = document; renameValue = document.name.orEmpty() }
@@ -1185,6 +1212,10 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                     currentDocument = document
                                     searchQuery = ""
                                     selectedUris.clear()
+                                } else if (sharePickerActive) {
+                                    shareTarget = document
+                                    sharePickerActive = false
+                                    navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
                                 } else {
                                     when (FileOpenRouter.resolve(document.type, document.name).viewer) {
                                         BuiltInViewer.TEXT -> textViewer = document
@@ -1260,7 +1291,10 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
             )
             AppDestination.FILE_SHARE -> FileSharePage(
                 selectedDocument = shareTarget,
-                onChooseFile = { shareFilePicker.launch(arrayOf("*/*")) },
+                onChooseFile = {
+                    sharePickerActive = true
+                    navigationState = navigationState.returnToStorage()
+                },
                 onShareWithAndroid = { document -> shareDocumentWithAndroid(context, document) },
                 onClearSelection = { shareTarget = null },
                 onOpenStorage = { navigationState = navigationState.returnToStorage() },
@@ -1636,65 +1670,102 @@ private fun GlobalDiscoveryPanel(
 @Composable
 private fun StorageHomePanel(
     locations: List<StorageLocation>,
+    sharePickerMode: Boolean,
+    onSelectFile: (DocumentFile) -> Unit,
+    onOpenFolder: (StorageLocation, DocumentFile) -> Unit,
     onOpen: (StorageLocation) -> Unit,
     onAnalyze: (StorageLocation) -> Unit,
     onAddLocation: () -> Unit,
     onGlobalDiscovery: () -> Unit,
     onEnableFullAccess: () -> Unit,
     allFilesAccessGranted: Boolean,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenFile: (DocumentFile) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    var activeId by rememberSaveable { mutableStateOf<String?>(null) }
+    val active = locations.firstOrNull { it.id == activeId } ?: locations.firstOrNull()
+    val children by produceState(initialValue=emptyList<DocumentFile>(), active?.id, active?.root) {
+        value = withContext(Dispatchers.IO) { runCatching { active?.root?.listFiles()?.toList().orEmpty() }.getOrDefault(emptyList()) }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement=Arrangement.spacedBy(9.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("STORAGE HOME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Text("Drives & locations", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Browse every storage location Android exposes to AKI FILES.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("STORAGE WORKSPACE", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary)
+                Text("Devices & files", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
             }
-            TextButton(onClick = onRefresh) { Text("Refresh") }
+            TextButton(onClick=onRefresh) { Text("Refresh") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onAddLocation, modifier = Modifier.weight(1f)) { Text("＋ Add location") }
-            OutlinedButton(onClick = onGlobalDiscovery, modifier = Modifier.weight(1f)) { Text("Discover files") }
-            if (!allFilesAccessGranted) Button(onClick = onEnableFullAccess, modifier = Modifier.weight(1f)) { Text("Enable full access") }
+        if (sharePickerMode) {
+            Card(Modifier.fillMaxWidth()) {
+                Text("Choose a file to add to your share. Open a folder to browse inside it.",
+                    Modifier.padding(12.dp), style=MaterialTheme.typography.bodySmall)
+            }
         }
-        if (!allFilesAccessGranted) {
-            Text("Full-device shared-storage browsing requires Android's special all-files access. Android still protects app-private and restricted system directories.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            locations.forEach { location ->
+                FilterChip(selected=active?.id==location.id, onClick={activeId=location.id},
+                    label={Text(location.name, maxLines=1, overflow=TextOverflow.Ellipsis)})
+            }
         }
-        if (locations.isEmpty()) {
-            EmptyState("No storage locations found", "Android has not exposed a shared-storage volume yet. You can add a folder or provider location.", "Add location", onAddLocation)
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick=onAddLocation, modifier=Modifier.weight(1f)) { Text("＋ Add location") }
+            OutlinedButton(onClick=onGlobalDiscovery, modifier=Modifier.weight(1f)) { Text("Discover") }
+        }
+        if(!allFilesAccessGranted) {
+            Text("Some shared-storage locations require Android's special access. Protected system and app-private folders remain restricted.",
+                style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick=onEnableFullAccess, modifier=Modifier.fillMaxWidth()) { Text("Enable full storage access") }
+        }
+        if(active==null) {
+            EmptyState("No storage devices found", "Connect a device or add a folder with Android's storage picker.", "Add location", onAddLocation)
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
-                items(locations, key = { it.id }) { location ->
-                    Card(shape = RoundedCornerShape(18.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (location.kind == StorageLocationKind.INTERNAL) "▣" else if (location.kind == StorageLocationKind.REMOVABLE) "▤" else "▱",
-                                    style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(location.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(location.description + " · " + if (!location.availabilityKnown) "Availability unknown" else if (location.mounted) "Available" else "Not mounted",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(active.name, fontWeight=FontWeight.Bold)
+                            Text(if(active.mounted) "Available" else "Not mounted",
+                                style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick={onAnalyze(active)}) { Text("Analyze") }
+                    }
+                    if(active.totalBytes!=null && active.freeBytes!=null) {
+                        val used=active.usedBytes ?: 0L
+                        LinearProgressIndicator(progress={(used.toDouble()/active.totalBytes.toDouble()).toFloat().coerceIn(0f,1f)}, Modifier.fillMaxWidth())
+                        Text("Used " + formatSize(used) + " · Free " + formatSize(active.freeBytes) + " · Total " + formatSize(active.totalBytes),
+                            style=MaterialTheme.typography.labelSmall)
+                    } else Text("Capacity is not exposed by this provider.", style=MaterialTheme.typography.labelSmall,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("FOLDERS & FILES", Modifier.weight(1f), style=MaterialTheme.typography.labelMedium,
+                    color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+                Text(children.size.toString() + " items", style=MaterialTheme.typography.labelSmall)
+            }
+            if(active.needsUserGrant || active.root==null) {
+                EmptyState("Access required", active.description, "Grant access", { onOpen(active) })
+            } else if(children.isEmpty()) {
+                EmptyState("This location is empty", "No folders or files are visible at this level.", "Refresh", onRefresh)
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(5.dp),
+                    contentPadding=PaddingValues(bottom=14.dp)) {
+                    items(children, key={it.uri.toString()}) { child ->
+                        Card(Modifier.fillMaxWidth().clickable {
+                            if (child.isDirectory) onOpenFolder(active, child)
+                            else if (sharePickerMode) onSelectFile(child)
+                            else onOpenFile(child)
+                        }) {
+                            Row(Modifier.padding(horizontal=11.dp, vertical=10.dp), verticalAlignment=Alignment.CenterVertically) {
+                                Text(if(child.isDirectory) "▰" else "▤", color=MaterialTheme.colorScheme.primary,
+                                    style=MaterialTheme.typography.titleLarge)
+                                Column(Modifier.weight(1f).padding(start=10.dp)) {
+                                    Text(child.name ?: "Unnamed item", maxLines=1, overflow=TextOverflow.Ellipsis,
+                                        fontWeight=FontWeight.SemiBold)
+                                    Text(if(child.isDirectory) "Folder" else child.type ?: "File",
+                                        style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                if (location.needsUserGrant) Text("Access needed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                            }
-                            if (location.totalBytes != null && location.freeBytes != null) {
-                                val used = location.usedBytes ?: 0L
-                                val fraction = (used.toDouble() / location.totalBytes.toDouble()).toFloat().coerceIn(0f, 1f)
-                                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                                Row {
-                                    Text("Used ${formatSize(used)}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                    Text("Free ${formatSize(location.freeBytes)} / ${formatSize(location.totalBytes)}", style = MaterialTheme.typography.bodySmall)
-                                }
-                            } else {
-                                Text("Capacity details are not exposed by this provider.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onOpen(location) }, enabled = location.mounted || location.needsUserGrant, modifier = Modifier.weight(1f)) {
-                                    Text(if (location.needsUserGrant) "Grant access" else "Browse")
-                                }
-                                OutlinedButton(onClick = { onAnalyze(location) }, enabled = location.root != null && !location.needsUserGrant) { Text("Analyze") }
+                                Text("›", color=MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -2053,23 +2124,79 @@ private fun FileSharePage(
     onOpenStorage: () -> Unit,
     contentPadding: PaddingValues
 ) {
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("AKI File Share", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Prepare a file or folder in AKI File Share, then choose whether to hand it to Android's installed sharing apps.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = onChooseFile, modifier = Modifier.fillMaxWidth()) { Text("Add file to share workspace") }
-        selectedDocument?.let { document ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(document.name ?: "Selected item", fontWeight = FontWeight.SemiBold)
-                    Text(if (document.isDirectory) "Folder · ${runCatching { document.listFiles().size }.getOrDefault(0)} immediate item(s)" else document.type ?: "File",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { onShareWithAndroid(document) }, modifier = Modifier.fillMaxWidth()) { Text("Share with Android apps") }
-                    TextButton(onClick = onClearSelection) { Text("Remove from workspace") }
+    var page by rememberSaveable { mutableStateOf("WELCOME") }
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text("AKI FILE SHARE", style=MaterialTheme.typography.labelMedium, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+        Text("Share workspace", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            listOf("WELCOME","SHARE","ANALYSIS","DEVICES").forEach { key ->
+                FilterChip(selected=page==key, onClick={page=key}, label={Text(when(key) {
+                    "WELCOME"->"Welcome"; "SHARE"->"File Share"; "ANALYSIS"->"Share analysis"; else->"Active devices"
+                })})
+            }
+        }
+        when(page) {
+            "WELCOME" -> {
+                Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("⇄", style=MaterialTheme.typography.displaySmall, color=MaterialTheme.colorScheme.primary)
+                        Text("Send files with control", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold)
+                        Text("Select content inside AKI FILES, review it, then choose an available Android sharing app.",
+                            color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick={page="SHARE"}, modifier=Modifier.fillMaxWidth()) { Text("Prepare a share") }
+                    }
+                }
+                Text("No automatic sending. You review and confirm every handoff.", style=MaterialTheme.typography.bodySmall)
+            }
+            "SHARE" -> {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("Add files from AKI FILES", fontWeight=FontWeight.Bold)
+                        Text("Use the built-in Storage browser. The separate Android file picker is not used for this workflow.",
+                            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick=onChooseFile, modifier=Modifier.fillMaxWidth()) { Text("Open AKI FILES browser") }
+                    }
+                }
+                selectedDocument?.let { document ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                            Text(document.name ?: "Selected item", fontWeight=FontWeight.SemiBold)
+                            Text(if(document.isDirectory) "Folder" else document.type ?: "File",
+                                style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(onClick={onShareWithAndroid(document)}, modifier=Modifier.fillMaxWidth()) { Text("Continue to Android share") }
+                            TextButton(onClick=onClearSelection) { Text("Remove selection") }
+                        }
+                    }
+                } ?: Text("No item selected yet.")
+                OutlinedButton(onClick=onOpenStorage, modifier=Modifier.fillMaxWidth()) { Text("Browse Storage") }
+            }
+            "ANALYSIS" -> {
+                Text("SHARE ANALYSIS", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary)
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text("Transfer statistics", fontWeight=FontWeight.Bold)
+                        Text(if(selectedDocument==null) "Queue: 0 items" else "Queue: 1 selected item")
+                        Text("Completed transfers and throughput will be shown when AKI FILES owns a transfer engine. Android chooser handoffs are not counted as completed transfers.",
+                            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-        } ?: Text("No item selected. Add a file here or open Storage and choose Share from an item's actions.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Browse files in Storage") }
-        Text("AKI File Share is the in-app preparation workspace. Android Share remains available as the external handoff; receiving apps control delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> {
+                Text("ACTIVE DEVICES", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary)
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        listOf("Bluetooth", "Wi-Fi / local network", "USB / other supported links").forEach {
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text(it, Modifier.weight(1f))
+                                Text("Not connected", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Text("Discovery, pairing and direct transfer are not enabled in this build. No devices are fabricated or scanned without consent.",
+                            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2168,19 +2295,71 @@ private fun AboutAkiFilesDialog(language: WelcomeLanguage, onDismiss: () -> Unit
 private fun SettingsPage(viewMode: String, itemScale: String, sortMode: String, groupMode: String, filterMode: String, allFilesAccessGranted: Boolean,
     onViewMode: (String) -> Unit, onItemScale: (String) -> Unit, onSortMode: (String) -> Unit, onGroupMode: (String) -> Unit, onFilterMode: (String) -> Unit,
     onRequestAccess: () -> Unit, onAbout: () -> Unit, strings: AppStrings, contentPadding: PaddingValues) {
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(strings.text(AppCopyKey.SETTINGS_STORAGE), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_DEFAULT_VIEW), viewMode, listOf("LIST","DETAILS","TILES","CONTENT"), strings, onViewMode)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_ITEM_SIZE), itemScale, listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE"), strings, onItemScale)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_SORT), sortMode, listOf("NAME","TYPE","SIZE","MODIFIED"), strings, onSortMode)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_GROUP), groupMode, listOf("NONE","TYPE","DATE","FOLDERS"), strings, onGroupMode)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_FILTER), filterMode, listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES"), strings, onFilterMode)
-        Divider(); Text(strings.text(AppCopyKey.SETTINGS_ANDROID_PERMISSIONS), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(if (allFilesAccessGranted) strings.text(AppCopyKey.SETTINGS_ACCESS_AVAILABLE) else strings.text(AppCopyKey.SETTINGS_ACCESS_LIMITED), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onRequestAccess, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.SETTINGS_MANAGE_ACCESS)) }
-        OutlinedButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text(strings.about) }
+    var expanded by rememberSaveable { mutableStateOf("BROWSING") }
+    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+    val groups = listOf("BROWSING", "APPEARANCE", "ORGANIZATION", "SYSTEM", "ABOUT")
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(14.dp), verticalArrangement=Arrangement.spacedBy(9.dp)) {
+        Text("SYSTEM MANAGEMENT", style=MaterialTheme.typography.labelMedium, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+        Text("Settings", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
+        groups.forEach { group ->
+            Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(15.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Row(Modifier.fillMaxWidth().clickable { expanded=if(expanded==group) "" else group }, verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(when(group) { "BROWSING"->"File browsing"; "APPEARANCE"->"Appearance"; "ORGANIZATION"->"Organization"; "SYSTEM"->"Android & permissions"; else->"About AKI FILES" }, fontWeight=FontWeight.Bold)
+                            Text(when(group) { "BROWSING"->"Default view and navigation"; "APPEARANCE"->"Density and item presentation"; "ORGANIZATION"->"Sorting, grouping and filters"; "SYSTEM"->if(allFilesAccessGranted) "Storage access available" else "Storage access limited"; else->"Application information" },
+                                style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(if(expanded==group) "−" else "+", color=MaterialTheme.colorScheme.primary, style=MaterialTheme.typography.titleLarge)
+                    }
+                    if(expanded==group) when(group) {
+                        "BROWSING" -> SettingsDialogRow("Default view", viewMode) { dialog="VIEW" }
+                        "APPEARANCE" -> SettingsDialogRow("Item size", itemScale) { dialog="SIZE" }
+                        "ORGANIZATION" -> {
+                            SettingsDialogRow("Sort order", sortMode) { dialog="SORT" }
+                            SettingsDialogRow("Group items", groupMode) { dialog="GROUP" }
+                            SettingsDialogRow("File filter", filterMode) { dialog="FILTER" }
+                        }
+                        "SYSTEM" -> {
+                            Text(if(allFilesAccessGranted) "Full shared-storage access is granted." else "Android restricts shared-storage browsing until access is granted.",
+                                style=MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick=onRequestAccess, modifier=Modifier.fillMaxWidth()) { Text("Manage Android storage access") }
+                        }
+                        "ABOUT" -> OutlinedButton(onClick=onAbout, modifier=Modifier.fillMaxWidth()) { Text(strings.about) }
+                    }
+                }
+            }
+        }
+    }
+    val options = when(dialog) {
+        "VIEW" -> listOf("LIST","DETAILS","TILES","CONTENT")
+        "SIZE" -> listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE")
+        "SORT" -> listOf("NAME","TYPE","SIZE","MODIFIED")
+        "GROUP" -> listOf("NONE","TYPE","DATE","FOLDERS")
+        "FILTER" -> listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES")
+        else -> emptyList()
+    }
+    if(dialog!=null) AlertDialog(onDismissRequest={dialog=null},
+        title={Text(when(dialog) { "VIEW"->"Default view"; "SIZE"->"Item size"; "SORT"->"Sort order"; "GROUP"->"Group items"; else->"File filter" })},
+        text={Column(verticalArrangement=Arrangement.spacedBy(1.dp)) {
+            options.forEach { option ->
+                TextButton(onClick={
+                    when(dialog) { "VIEW"->onViewMode(option); "SIZE"->onItemScale(option); "SORT"->onSortMode(option); "GROUP"->onGroupMode(option); "FILTER"->onFilterMode(option) }
+                    dialog=null
+                }, modifier=Modifier.fillMaxWidth()) { Text(strings.optionLabel(option), modifier=Modifier.fillMaxWidth()) }
+            }
+        }},
+        confirmButton={TextButton(onClick={dialog=null}) { Text("Close") }})
+}
+
+@Composable
+private fun SettingsDialogRow(label: String, value: String, onClick: () -> Unit) {
+    OutlinedButton(onClick=onClick, modifier=Modifier.fillMaxWidth()) {
+        Text(label, Modifier.weight(1f))
+        Text(value, color=MaterialTheme.colorScheme.primary)
     }
 }
+
 @Composable
 private fun SettingsChoice(label: String, selected: String, options: List<String>, strings: AppStrings, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
@@ -2191,17 +2370,66 @@ private fun SettingsChoice(label: String, selected: String, options: List<String
 }
 @Composable
 private fun HelpPage(onStorage: () -> Unit, onVault: () -> Unit, onSettings: () -> Unit, onShare: () -> Unit, strings: AppStrings, contentPadding: PaddingValues) {
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        Text(strings.text(AppCopyKey.HELP_QUICK_GUIDE), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        HelpEntry(strings.text(AppCopyKey.HELP_BROWSE_TITLE), strings.text(AppCopyKey.HELP_BROWSE_BODY))
-        HelpEntry(strings.text(AppCopyKey.HELP_MANAGE_TITLE), strings.text(AppCopyKey.HELP_MANAGE_BODY))
-        HelpEntry(strings.text(AppCopyKey.HELP_VAULT_TITLE), strings.text(AppCopyKey.HELP_VAULT_BODY))
-        HelpEntry(strings.text(AppCopyKey.HELP_SHARE_TITLE), strings.text(AppCopyKey.HELP_SHARE_BODY))
-        HelpEntry(strings.text(AppCopyKey.HELP_ACCESS_TITLE), strings.text(AppCopyKey.HELP_ACCESS_BODY))
-        OutlinedButton(onClick = onStorage, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_STORAGE)) }
-        OutlinedButton(onClick = onVault, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_VAULT)) }
-        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_SHARE)) }
-        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_SETTINGS)) }
+    var section by rememberSaveable { mutableStateOf("TUTORIALS") }
+    var faq by rememberSaveable { mutableStateOf(-1) }
+    val faqs = listOf(
+        "How do I browse a storage device?" to "Open Storage, choose a device and browse its folders. Some removable devices require access through Android's folder picker.",
+        "Why are some folders unavailable?" to "Android protects app-private, system and restricted directories. AKI FILES only shows locations Android exposes and permissions you grant.",
+        "How do I share a file?" to "Open File Share, choose Add files, browse inside AKI FILES and select the item. Review it before handing it to an Android sharing app.",
+        "How does Vault protect files?" to "Vault access uses Android-backed key protection and device authentication. Keep your device credentials private.",
+        "Why are Bluetooth and Wi-Fi devices not listed?" to "Nearby discovery and transfer need dedicated permission, pairing and transport implementations. They are not shown as active until those services exist."
+    )
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text("HELP & LEARNING", style=MaterialTheme.typography.labelMedium, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+        Text("Learn AKI FILES", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected=section=="TUTORIALS", onClick={section="TUTORIALS"}, label={Text("Tutorials")})
+            FilterChip(selected=section=="FAQ", onClick={section="FAQ"}, label={Text("FAQ")})
+            FilterChip(selected=section=="GUIDES", onClick={section="GUIDES"}, label={Text("Quick guides")})
+        }
+        when(section) {
+            "TUTORIALS" -> {
+                Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("▣  01 / STORAGE", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary)
+                        Text("Find and manage your files", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold)
+                        Text("Choose a storage device, open folders, search, sort and use file actions. Android permissions control which locations are visible.",
+                            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick=onStorage, modifier=Modifier.fillMaxWidth()) { Text("Start Storage tutorial") }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text("02 / VAULT", fontWeight=FontWeight.Bold, color=MaterialTheme.colorScheme.primary)
+                        Text("Create a protected space and authenticate before opening it.")
+                        OutlinedButton(onClick=onVault, modifier=Modifier.fillMaxWidth()) { Text("Explore Vault") }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text("03 / FILE SHARE", fontWeight=FontWeight.Bold, color=MaterialTheme.colorScheme.primary)
+                        Text("Select files in AKI FILES and review the Android handoff.")
+                        OutlinedButton(onClick=onShare, modifier=Modifier.fillMaxWidth()) { Text("Explore File Share") }
+                    }
+                }
+            }
+            "FAQ" -> faqs.forEachIndexed { index, item ->
+                Card(Modifier.fillMaxWidth().clickable { faq=if(faq==index) -1 else index }) {
+                    Column(Modifier.padding(13.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text(item.first, Modifier.weight(1f), fontWeight=FontWeight.SemiBold)
+                            Text(if(faq==index) "−" else "+", color=MaterialTheme.colorScheme.primary)
+                        }
+                        if(faq==index) Text(item.second, style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            else -> listOf("Storage & file operations" to onStorage, "Vault & authentication" to onVault,
+                "File sharing" to onShare, "System settings & permissions" to onSettings).forEach { item ->
+                OutlinedButton(onClick=item.second, modifier=Modifier.fillMaxWidth()) { Text(item.first) }
+            }
+        }
     }
 }
+
 @Composable private fun HelpEntry(title: String, description: String) { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, fontWeight = FontWeight.SemiBold); Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }

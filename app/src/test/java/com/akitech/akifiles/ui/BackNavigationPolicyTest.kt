@@ -16,8 +16,9 @@ class BackNavigationPolicyTest {
         discovery: Boolean = false,
         statistics: Boolean = false,
         parent: Boolean = false,
+        picker: Boolean = false,
         storageRoot: Boolean = false
-    ) = resolveBackNavigationAction(overlay, selection, discovery, statistics, parent, storageRoot)
+    ) = resolveBackNavigationAction(overlay, selection, discovery, statistics, parent, picker, storageRoot)
 
     @Test fun overlayIsDismissedBeforeOtherNavigation() {
         assertEquals(BackNavigationAction.DISMISS_OVERLAY, action(overlay = true, selection = true, parent = true))
@@ -34,6 +35,19 @@ class BackNavigationPolicyTest {
 
     @Test fun nestedFolderNavigatesToParent() {
         assertEquals(BackNavigationAction.NAVIGATE_UP, action(parent = true, storageRoot = true))
+    }
+
+    @Test fun nestedFolderBackNavigatesToParentBeforeCancellingPicker() {
+        assertEquals(BackNavigationAction.NAVIGATE_UP, action(parent = true, picker = true, storageRoot = true))
+    }
+
+    @Test fun pickerBackCancelsAtStorageRootAndStorageHome() {
+        assertEquals(BackNavigationAction.CANCEL_FILE_PICKER, action(picker = true, storageRoot = true))
+        assertEquals(BackNavigationAction.CANCEL_FILE_PICKER, action(picker = true))
+    }
+
+    @Test fun activeSelectionIsClearedBeforePickerCancellation() {
+        assertEquals(BackNavigationAction.CLEAR_SELECTION, action(selection = true, picker = true, storageRoot = true))
     }
 
     @Test fun storageRootReturnsToStorageHomeBeforeAppExit() {
