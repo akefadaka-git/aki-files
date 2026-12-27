@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -373,7 +374,7 @@ internal fun AppDashboardPage(
     val used = locations.sumOf { it.usedBytes ?: 0L }
     val total = locations.sumOf { it.totalBytes ?: 0L }
     val free = locations.sumOf { it.freeBytes ?: 0L }
-    val columns = if (LocalConfiguration.current.screenWidthDp >= 600) 6 else 4
+    val columns = if (LocalConfiguration.current.screenWidthDp >= 600) 4 else 3
     val tiles = listOf(
         Triple("Downloads", "⇩", AppDestination.STORAGE), Triple("Analysis", "◈", AppDestination.ANALYSIS),
         Triple("Images", "▧", AppDestination.STORAGE), Triple("Audio", "♫", AppDestination.STORAGE),
