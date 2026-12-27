@@ -1260,7 +1260,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
             )
             AppDestination.FILE_SHARE -> FileSharePage(
                 selectedDocument = shareTarget,
-                onChooseFile = { shareFilePicker.launch(arrayOf("*/*")) },
+                onChooseFile = { navigationState = navigationState.returnToStorage() },
                 onShareWithAndroid = { document -> shareDocumentWithAndroid(context, document) },
                 onClearSelection = { shareTarget = null },
                 onOpenStorage = { navigationState = navigationState.returnToStorage() },
@@ -2053,23 +2053,79 @@ private fun FileSharePage(
     onOpenStorage: () -> Unit,
     contentPadding: PaddingValues
 ) {
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("AKI File Share", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Text("Prepare a file or folder in AKI File Share, then choose whether to hand it to Android's installed sharing apps.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = onChooseFile, modifier = Modifier.fillMaxWidth()) { Text("Add file to share workspace") }
-        selectedDocument?.let { document ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(document.name ?: "Selected item", fontWeight = FontWeight.SemiBold)
-                    Text(if (document.isDirectory) "Folder · ${runCatching { document.listFiles().size }.getOrDefault(0)} immediate item(s)" else document.type ?: "File",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { onShareWithAndroid(document) }, modifier = Modifier.fillMaxWidth()) { Text("Share with Android apps") }
-                    TextButton(onClick = onClearSelection) { Text("Remove from workspace") }
+    var page by rememberSaveable { mutableStateOf("WELCOME") }
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text("AKI FILE SHARE", style=MaterialTheme.typography.labelMedium, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+        Text("Share workspace", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            listOf("WELCOME","SHARE","ANALYSIS","DEVICES").forEach { key ->
+                FilterChip(selected=page==key, onClick={page=key}, label={Text(when(key) {
+                    "WELCOME"->"Welcome"; "SHARE"->"File Share"; "ANALYSIS"->"Share analysis"; else->"Active devices"
+                })})
+            }
+        }
+        when(page) {
+            "WELCOME" -> {
+                Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("⇄", style=MaterialTheme.typography.displaySmall, color=MaterialTheme.colorScheme.primary)
+                        Text("Send files with control", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold)
+                        Text("Select content inside AKI FILES, review it, then choose an available Android sharing app.",
+                            color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick={page="SHARE"}, modifier=Modifier.fillMaxWidth()) { Text("Prepare a share") }
+                    }
+                }
+                Text("No automatic sending. You review and confirm every handoff.", style=MaterialTheme.typography.bodySmall)
+            }
+            "SHARE" -> {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("Add files from AKI FILES", fontWeight=FontWeight.Bold)
+                        Text("Use the built-in Storage browser. The separate Android file picker is not used for this workflow.",
+                            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick=onChooseFile, modifier=Modifier.fillMaxWidth()) { Text("Open AKI FILES browser") }
+                    }
+                }
+                selectedDocument?.let { document ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                            Text(document.name ?: "Selected item", fontWeight=FontWeight.SemiBold)
+                            Text(if(document.isDirectory) "Folder" else document.type ?: "File",
+                                style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Button(onClick={onShareWithAndroid(document)}, modifier=Modifier.fillMaxWidth()) { Text("Continue to Android share") }
+                            TextButton(onClick=onClearSelection) { Text("Remove selection") }
+                        }
+                    }
+                } ?: Text("No item selected yet.")
+                OutlinedButton(onClick=onOpenStorage, modifier=Modifier.fillMaxWidth()) { Text("Browse Storage") }
+            }
+            "ANALYSIS" -> {
+                Text("SHARE ANALYSIS", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary)
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text("Transfer statistics", fontWeight=FontWeight.Bold)
+                        Text(if(selectedDocument==null) "Queue: 0 items" else "Queue: 1 selected item")
+                        Text("Completed transfers and throughput will be shown when AKI FILES owns a transfer engine. Android chooser handoffs are not counted as completed transfers.",
+                            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
-        } ?: Text("No item selected. Add a file here or open Storage and choose Share from an item's actions.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth()) { Text("Browse files in Storage") }
-        Text("AKI File Share is the in-app preparation workspace. Android Share remains available as the external handoff; receiving apps control delivery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> {
+                Text("ACTIVE DEVICES", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary)
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        listOf("Bluetooth", "Wi-Fi / local network", "USB / other supported links").forEach {
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text(it, Modifier.weight(1f))
+                                Text("Not connected", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Text("Discovery, pairing and direct transfer are not enabled in this build. No devices are fabricated or scanned without consent.",
+                            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
     }
 }
 
