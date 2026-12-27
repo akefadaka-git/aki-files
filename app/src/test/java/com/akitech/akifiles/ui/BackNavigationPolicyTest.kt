@@ -46,6 +46,10 @@ class BackNavigationPolicyTest {
         assertEquals(BackNavigationAction.CANCEL_FILE_PICKER, action(picker = true))
     }
 
+    @Test fun activeSelectionIsClearedBeforePickerCancellation() {
+        assertEquals(BackNavigationAction.CLEAR_SELECTION, action(selection = true, picker = true, storageRoot = true))
+    }
+
     @Test fun storageRootReturnsToStorageHomeBeforeAppExit() {
         assertEquals(BackNavigationAction.RETURN_TO_STORAGE_HOME, action(storageRoot = true))
     }
