@@ -2299,17 +2299,66 @@ private fun SettingsChoice(label: String, selected: String, options: List<String
 }
 @Composable
 private fun HelpPage(onStorage: () -> Unit, onVault: () -> Unit, onSettings: () -> Unit, onShare: () -> Unit, strings: AppStrings, contentPadding: PaddingValues) {
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        Text(strings.text(AppCopyKey.HELP_QUICK_GUIDE), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        HelpEntry(strings.text(AppCopyKey.HELP_BROWSE_TITLE), strings.text(AppCopyKey.HELP_BROWSE_BODY))
-        HelpEntry(strings.text(AppCopyKey.HELP_MANAGE_TITLE), strings.text(AppCopyKey.HELP_MANAGE_BODY))
-        HelpEntry(strings.text(AppCopyKey.HELP_VAULT_TITLE), strings.text(AppCopyKey.HELP_VAULT_BODY))
-        HelpEntry(strings.text(AppCopyKey.HELP_SHARE_TITLE), strings.text(AppCopyKey.HELP_SHARE_BODY))
-        HelpEntry(strings.text(AppCopyKey.HELP_ACCESS_TITLE), strings.text(AppCopyKey.HELP_ACCESS_BODY))
-        OutlinedButton(onClick = onStorage, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_STORAGE)) }
-        OutlinedButton(onClick = onVault, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_VAULT)) }
-        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_SHARE)) }
-        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_SETTINGS)) }
+    var section by rememberSaveable { mutableStateOf("TUTORIALS") }
+    var faq by rememberSaveable { mutableStateOf(-1) }
+    val faqs = listOf(
+        "How do I browse a storage device?" to "Open Storage, choose a device and browse its folders. Some removable devices require access through Android's folder picker.",
+        "Why are some folders unavailable?" to "Android protects app-private, system and restricted directories. AKI FILES only shows locations Android exposes and permissions you grant.",
+        "How do I share a file?" to "Open File Share, choose Add files, browse inside AKI FILES and select the item. Review it before handing it to an Android sharing app.",
+        "How does Vault protect files?" to "Vault access uses Android-backed key protection and device authentication. Keep your device credentials private.",
+        "Why are Bluetooth and Wi-Fi devices not listed?" to "Nearby discovery and transfer need dedicated permission, pairing and transport implementations. They are not shown as active until those services exist."
+    )
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(14.dp), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text("HELP & LEARNING", style=MaterialTheme.typography.labelMedium, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+        Text("Learn AKI FILES", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected=section=="TUTORIALS", onClick={section="TUTORIALS"}, label={Text("Tutorials")})
+            FilterChip(selected=section=="FAQ", onClick={section="FAQ"}, label={Text("FAQ")})
+            FilterChip(selected=section=="GUIDES", onClick={section="GUIDES"}, label={Text("Quick guides")})
+        }
+        when(section) {
+            "TUTORIALS" -> {
+                Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(18.dp)) {
+                    Column(Modifier.padding(15.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Text("▣  01 / STORAGE", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary)
+                        Text("Find and manage your files", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold)
+                        Text("Choose a storage device, open folders, search, sort and use file actions. Android permissions control which locations are visible.",
+                            style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick=onStorage, modifier=Modifier.fillMaxWidth()) { Text("Start Storage tutorial") }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text("02 / VAULT", fontWeight=FontWeight.Bold, color=MaterialTheme.colorScheme.primary)
+                        Text("Create a protected space and authenticate before opening it.")
+                        OutlinedButton(onClick=onVault, modifier=Modifier.fillMaxWidth()) { Text("Explore Vault") }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text("03 / FILE SHARE", fontWeight=FontWeight.Bold, color=MaterialTheme.colorScheme.primary)
+                        Text("Select files in AKI FILES and review the Android handoff.")
+                        OutlinedButton(onClick=onShare, modifier=Modifier.fillMaxWidth()) { Text("Explore File Share") }
+                    }
+                }
+            }
+            "FAQ" -> faqs.forEachIndexed { index, item ->
+                Card(Modifier.fillMaxWidth().clickable { faq=if(faq==index) -1 else index }) {
+                    Column(Modifier.padding(13.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment=Alignment.CenterVertically) {
+                            Text(item.first, Modifier.weight(1f), fontWeight=FontWeight.SemiBold)
+                            Text(if(faq==index) "−" else "+", color=MaterialTheme.colorScheme.primary)
+                        }
+                        if(faq==index) Text(item.second, style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            else -> listOf("Storage & file operations" to onStorage, "Vault & authentication" to onVault,
+                "File sharing" to onShare, "System settings & permissions" to onSettings).forEach { item ->
+                OutlinedButton(onClick=item.second, modifier=Modifier.fillMaxWidth()) { Text(item.first) }
+            }
+        }
     }
 }
+
 @Composable private fun HelpEntry(title: String, description: String) { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, fontWeight = FontWeight.SemiBold); Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
