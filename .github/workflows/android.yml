@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, feat/universal-storage-dashboard-m1, feat/universal-workspace-expansion]
+    branches: [main, feat/universal-storage-dashboard-m1, feat/universal-workspace-expansion, feat/modular-vault-and-complete-i18n]
 
 concurrency:
   group: aki-files-android-ci
