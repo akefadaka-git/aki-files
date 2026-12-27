@@ -11,7 +11,11 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** Additive VAULT-B namespace; never opens the legacy aki-vault directory. */
-internal class VaultBStorage(context: Context, val vaultId: String, private val keys: KeyAccess = AndroidKeyAccess) {
+internal class VaultBStorage(context: Context, vaultId: String, private val keys: KeyAccess = AndroidKeyAccess) {
+    val vaultId: String = UUID.fromString(vaultId).toString().also {
+        require(it == vaultId) { "VAULT-B vault ID must be a canonical UUID." }
+    }
+
     internal interface KeyAccess {
         fun existing(vaultId: String): Key?
         fun authorize(vaultId: String)
@@ -20,7 +24,7 @@ internal class VaultBStorage(context: Context, val vaultId: String, private val 
         override fun existing(vaultId: String): Key? = VaultBKeyStore.getExistingKey(vaultId)
         override fun authorize(vaultId: String) = VaultBKeyStore.requireAuthorized(vaultId)
     }
-    private val lock = locks.computeIfAbsent(UUID.fromString(vaultId).toString()) { Any() }
+    private val lock = locks.computeIfAbsent(this.vaultId) { Any() }
     private val root = File(context.applicationContext.noBackupFilesDir, "aki-vault-v3/$vaultId").apply {
         if (!exists() && !mkdirs()) throw IOException("Could not create VAULT-B storage.")
         if (!isDirectory) throw IOException("VAULT-B path is not a directory.")
@@ -30,12 +34,13 @@ internal class VaultBStorage(context: Context, val vaultId: String, private val 
     /** Caller retains source; this operation only creates a new encrypted destination. */
     fun put(itemId: String = UUID.randomUUID().toString(), source: InputStream): Result<String> = synchronized(lock) {
         runCatching {
-            val id = UUID.fromString(itemId).toString()
+            val id = canonicalId(itemId)
             keys.authorize(vaultId)
             val key = keys.existing(vaultId) ?: throw IOException("VAULT-B key unavailable; source unchanged.")
             recoverLocked(key)
+            check(!File(root, "$id.akv3").exists()) { "VAULT-B item already exists." }
+            check(id !in readJournalStates()) { "VAULT-B item identifier has already been used." }
             val target = File(root, "$id.akv3")
-            check(!target.exists()) { "VAULT-B item already exists." }
             val pending = File(root, ".$id.pending")
             append("START\t$id")
             try {
@@ -57,7 +62,7 @@ internal class VaultBStorage(context: Context, val vaultId: String, private val 
     /** Authenticates complete ciphertext before exposing a second streaming read. */
     fun export(itemId: String, output: OutputStream): Result<Unit> = synchronized(lock) {
         runCatching {
-            val id = UUID.fromString(itemId).toString()
+            val id = canonicalId(itemId)
             keys.authorize(vaultId)
             val key = keys.existing(vaultId) ?: throw IOException("VAULT-B key unavailable; ciphertext preserved.")
             val file = File(root, "$id.akv3")
@@ -81,12 +86,10 @@ internal class VaultBStorage(context: Context, val vaultId: String, private val 
     }
 
     private fun recoverLocked(key: Key) {
-        val states = journal.takeIf { it.isFile }?.readLines().orEmpty().mapNotNull { line ->
-            val fields = line.split('\t')
-            if (fields.size == 2) fields[1] to fields[0] else null
-        }.groupBy({ it.first }, { it.second })
+        // Parse and validate the complete journal before performing any filesystem mutation.
+        val states = readJournalStates()
         states.forEach { (id, events) ->
-            if ("START" in events && "COMPLETE" !in events && "ABORT" !in events) {
+            if (events == listOf("START")) {
                 val target = File(root, "$id.akv3")
                 val pending = File(root, ".$id.pending")
                 if (target.isFile) {
@@ -109,6 +112,35 @@ internal class VaultBStorage(context: Context, val vaultId: String, private val 
         }
         root.listFiles().orEmpty().filter { it.isFile && it.name.matches(Regex("\\.[0-9a-fA-F-]{36}\\.pending")) }
             .forEach { it.delete() }
+    }
+
+    private fun readJournalStates(): Map<String, List<String>> {
+        if (!journal.isFile) return emptyMap()
+        val states = linkedMapOf<String, MutableList<String>>()
+        journal.forEachLine(Charsets.UTF_8) { line ->
+            val fields = line.split('\t')
+            if (fields.size != 2) throw IOException("Malformed VAULT-B journal record.")
+            val event = fields[0]
+            val id = canonicalId(fields[1])
+            val history = states.getOrPut(id) { mutableListOf() }
+            when (history.size) {
+                0 -> if (event != "START") throw IOException("VAULT-B journal must begin with START.")
+                1 -> if (event != "COMPLETE" && event != "ABORT") throw IOException("Invalid VAULT-B journal transition.")
+                else -> throw IOException("VAULT-B journal contains a terminal transaction.")
+            }
+            history += event
+        }
+        return states.mapValues { it.value.toList() }
+    }
+
+    private fun canonicalId(value: String): String {
+        val normalized = try {
+            UUID.fromString(value).toString()
+        } catch (failure: IllegalArgumentException) {
+            throw IOException("Invalid VAULT-B identifier.", failure)
+        }
+        if (normalized != value) throw IOException("VAULT-B identifier is not canonical.")
+        return normalized
     }
 
     private fun verify(file: File, id: String, key: Key) {

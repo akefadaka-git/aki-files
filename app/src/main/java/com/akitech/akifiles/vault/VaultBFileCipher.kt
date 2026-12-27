@@ -2,6 +2,7 @@ package com.akitech.akifiles.vault
 
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
@@ -25,7 +26,15 @@ internal object VaultBFileCipher {
         require(nonce.size == NONCE_BYTES)
         cipher.updateAAD(aad(vaultId, itemId))
         DataOutputStream(output).apply { write(MAGIC); write(nonce); flush() }
-        CipherOutputStream(output, cipher).use { encrypted -> input.use { it.copyTo(encrypted, 64 * 1024) } }
+        // CipherOutputStream must finalize GCM, but must not close the caller-owned file
+        // descriptor: VaultBStorage still needs to fsync it before verification/promotion.
+        val nonClosing = object : FilterOutputStream(output) {
+            override fun close() { flush() }
+        }
+        CipherOutputStream(nonClosing, cipher).use { encrypted ->
+            input.use { it.copyTo(encrypted, 64 * 1024) }
+        }
+        output.flush()
     }
 
     fun decrypt(input: InputStream, output: OutputStream, vaultId: String, itemId: String, key: Key) {
