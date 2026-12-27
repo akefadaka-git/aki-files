@@ -58,7 +58,7 @@ class AppStringsTest {
 
     @Test
     fun amharicVaultCountUsesCurrentItemCount() {
-        assertEquals("3 የተመሰጠሩ ንጥሎች በካዝና ውስጥ ተቀምጠዋል。",
+        assertEquals("3 የተመሰጠሩ ንጥሎች በካዝና ውስጥ ተቀምጠዋል።",
             AppStrings.Amharic.text(AppCopyKey.VAULT_ITEMS_COUNT).replace("{count}", "3"))
     }
 
