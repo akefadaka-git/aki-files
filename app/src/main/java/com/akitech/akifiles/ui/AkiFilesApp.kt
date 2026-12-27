@@ -1044,7 +1044,8 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                             } else folderPicker.launch(null)
                         },
                         allFilesAccessGranted = allFilesAccessGranted,
-                        onRefresh = { locationRefreshKey++ }
+                        onRefresh = { locationRefreshKey++ },
+                        onOpenFile = { openDocument(context, it, scope) }
                     )
                 }
             } else if (statsVisible) {
@@ -1642,59 +1643,85 @@ private fun StorageHomePanel(
     onGlobalDiscovery: () -> Unit,
     onEnableFullAccess: () -> Unit,
     allFilesAccessGranted: Boolean,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenFile: (DocumentFile) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    var activeId by rememberSaveable { mutableStateOf<String?>(null) }
+    val active = locations.firstOrNull { it.id == activeId } ?: locations.firstOrNull()
+    val children by produceState(initialValue=emptyList<DocumentFile>(), active?.id, active?.root) {
+        value = withContext(Dispatchers.IO) { runCatching { active?.root?.listFiles()?.toList().orEmpty() }.getOrDefault(emptyList()) }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement=Arrangement.spacedBy(9.dp)) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("STORAGE HOME", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Text("Drives & locations", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Browse every storage location Android exposes to AKI FILES.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("STORAGE WORKSPACE", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.primary)
+                Text("Devices & files", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
             }
-            TextButton(onClick = onRefresh) { Text("Refresh") }
+            TextButton(onClick=onRefresh) { Text("Refresh") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onAddLocation, modifier = Modifier.weight(1f)) { Text("＋ Add location") }
-            OutlinedButton(onClick = onGlobalDiscovery, modifier = Modifier.weight(1f)) { Text("Discover files") }
-            if (!allFilesAccessGranted) Button(onClick = onEnableFullAccess, modifier = Modifier.weight(1f)) { Text("Enable full access") }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            locations.forEach { location ->
+                FilterChip(selected=active?.id==location.id, onClick={activeId=location.id},
+                    label={Text(location.name, maxLines=1, overflow=TextOverflow.Ellipsis)})
+            }
         }
-        if (!allFilesAccessGranted) {
-            Text("Full-device shared-storage browsing requires Android's special all-files access. Android still protects app-private and restricted system directories.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick=onAddLocation, modifier=Modifier.weight(1f)) { Text("＋ Add location") }
+            OutlinedButton(onClick=onGlobalDiscovery, modifier=Modifier.weight(1f)) { Text("Discover") }
         }
-        if (locations.isEmpty()) {
-            EmptyState("No storage locations found", "Android has not exposed a shared-storage volume yet. You can add a folder or provider location.", "Add location", onAddLocation)
+        if(!allFilesAccessGranted) {
+            Text("Some shared-storage locations require Android's special access. Protected system and app-private folders remain restricted.",
+                style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick=onEnableFullAccess, modifier=Modifier.fillMaxWidth()) { Text("Enable full storage access") }
+        }
+        if(active==null) {
+            EmptyState("No storage devices found", "Connect a device or add a folder with Android's storage picker.", "Add location", onAddLocation)
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
-                items(locations, key = { it.id }) { location ->
-                    Card(shape = RoundedCornerShape(18.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (location.kind == StorageLocationKind.INTERNAL) "▣" else if (location.kind == StorageLocationKind.REMOVABLE) "▤" else "▱",
-                                    style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(location.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Text(location.description + " · " + if (!location.availabilityKnown) "Availability unknown" else if (location.mounted) "Available" else "Not mounted",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(active.name, fontWeight=FontWeight.Bold)
+                            Text(if(active.mounted) "Available" else "Not mounted",
+                                style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick={onAnalyze(active)}) { Text("Analyze") }
+                    }
+                    if(active.totalBytes!=null && active.freeBytes!=null) {
+                        val used=active.usedBytes ?: 0L
+                        LinearProgressIndicator(progress={(used.toDouble()/active.totalBytes.toDouble()).toFloat().coerceIn(0f,1f)}, Modifier.fillMaxWidth())
+                        Text("Used " + formatSize(used) + " · Free " + formatSize(active.freeBytes) + " · Total " + formatSize(active.totalBytes),
+                            style=MaterialTheme.typography.labelSmall)
+                    } else Text("Capacity is not exposed by this provider.", style=MaterialTheme.typography.labelSmall,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("FOLDERS & FILES", Modifier.weight(1f), style=MaterialTheme.typography.labelMedium,
+                    color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+                Text(children.size.toString() + " items", style=MaterialTheme.typography.labelSmall)
+            }
+            if(active.needsUserGrant || active.root==null) {
+                EmptyState("Access required", active.description, "Grant access", { onOpen(active) })
+            } else if(children.isEmpty()) {
+                EmptyState("This location is empty", "No folders or files are visible at this level.", "Refresh", onRefresh)
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(5.dp),
+                    contentPadding=PaddingValues(bottom=14.dp)) {
+                    items(children, key={it.uri.toString()}) { child ->
+                        Card(Modifier.fillMaxWidth().clickable {
+                            if(child.isDirectory) onOpen(active) else onOpenFile(child)
+                        }) {
+                            Row(Modifier.padding(horizontal=11.dp, vertical=10.dp), verticalAlignment=Alignment.CenterVertically) {
+                                Text(if(child.isDirectory) "▰" else "▤", color=MaterialTheme.colorScheme.primary,
+                                    style=MaterialTheme.typography.titleLarge)
+                                Column(Modifier.weight(1f).padding(start=10.dp)) {
+                                    Text(child.name ?: "Unnamed item", maxLines=1, overflow=TextOverflow.Ellipsis,
+                                        fontWeight=FontWeight.SemiBold)
+                                    Text(if(child.isDirectory) "Folder" else child.type ?: "File",
+                                        style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                if (location.needsUserGrant) Text("Access needed", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                            }
-                            if (location.totalBytes != null && location.freeBytes != null) {
-                                val used = location.usedBytes ?: 0L
-                                val fraction = (used.toDouble() / location.totalBytes.toDouble()).toFloat().coerceIn(0f, 1f)
-                                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                                Row {
-                                    Text("Used ${formatSize(used)}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                    Text("Free ${formatSize(location.freeBytes)} / ${formatSize(location.totalBytes)}", style = MaterialTheme.typography.bodySmall)
-                                }
-                            } else {
-                                Text("Capacity details are not exposed by this provider.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onOpen(location) }, enabled = location.mounted || location.needsUserGrant, modifier = Modifier.weight(1f)) {
-                                    Text(if (location.needsUserGrant) "Grant access" else "Browse")
-                                }
-                                OutlinedButton(onClick = { onAnalyze(location) }, enabled = location.root != null && !location.needsUserGrant) { Text("Analyze") }
+                                Text("›", color=MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
