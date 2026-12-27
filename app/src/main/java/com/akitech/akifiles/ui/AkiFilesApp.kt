@@ -2224,19 +2224,71 @@ private fun AboutAkiFilesDialog(language: WelcomeLanguage, onDismiss: () -> Unit
 private fun SettingsPage(viewMode: String, itemScale: String, sortMode: String, groupMode: String, filterMode: String, allFilesAccessGranted: Boolean,
     onViewMode: (String) -> Unit, onItemScale: (String) -> Unit, onSortMode: (String) -> Unit, onGroupMode: (String) -> Unit, onFilterMode: (String) -> Unit,
     onRequestAccess: () -> Unit, onAbout: () -> Unit, strings: AppStrings, contentPadding: PaddingValues) {
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(strings.text(AppCopyKey.SETTINGS_STORAGE), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_DEFAULT_VIEW), viewMode, listOf("LIST","DETAILS","TILES","CONTENT"), strings, onViewMode)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_ITEM_SIZE), itemScale, listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE"), strings, onItemScale)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_SORT), sortMode, listOf("NAME","TYPE","SIZE","MODIFIED"), strings, onSortMode)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_GROUP), groupMode, listOf("NONE","TYPE","DATE","FOLDERS"), strings, onGroupMode)
-        SettingsChoice(strings.text(AppCopyKey.SETTINGS_FILTER), filterMode, listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES"), strings, onFilterMode)
-        Divider(); Text(strings.text(AppCopyKey.SETTINGS_ANDROID_PERMISSIONS), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(if (allFilesAccessGranted) strings.text(AppCopyKey.SETTINGS_ACCESS_AVAILABLE) else strings.text(AppCopyKey.SETTINGS_ACCESS_LIMITED), style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onRequestAccess, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.SETTINGS_MANAGE_ACCESS)) }
-        OutlinedButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text(strings.about) }
+    var expanded by rememberSaveable { mutableStateOf("BROWSING") }
+    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+    val groups = listOf("BROWSING", "APPEARANCE", "ORGANIZATION", "SYSTEM", "ABOUT")
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(14.dp), verticalArrangement=Arrangement.spacedBy(9.dp)) {
+        Text("SYSTEM MANAGEMENT", style=MaterialTheme.typography.labelMedium, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold)
+        Text("Settings", style=MaterialTheme.typography.headlineSmall, fontWeight=FontWeight.Bold)
+        groups.forEach { group ->
+            Card(Modifier.fillMaxWidth(), shape=RoundedCornerShape(15.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                    Row(Modifier.fillMaxWidth().clickable { expanded=if(expanded==group) "" else group }, verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(when(group) { "BROWSING"->"File browsing"; "APPEARANCE"->"Appearance"; "ORGANIZATION"->"Organization"; "SYSTEM"->"Android & permissions"; else->"About AKI FILES" }, fontWeight=FontWeight.Bold)
+                            Text(when(group) { "BROWSING"->"Default view and navigation"; "APPEARANCE"->"Density and item presentation"; "ORGANIZATION"->"Sorting, grouping and filters"; "SYSTEM"->if(allFilesAccessGranted) "Storage access available" else "Storage access limited"; else->"Application information" },
+                                style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(if(expanded==group) "−" else "+", color=MaterialTheme.colorScheme.primary, style=MaterialTheme.typography.titleLarge)
+                    }
+                    if(expanded==group) when(group) {
+                        "BROWSING" -> SettingsDialogRow("Default view", viewMode) { dialog="VIEW" }
+                        "APPEARANCE" -> SettingsDialogRow("Item size", itemScale) { dialog="SIZE" }
+                        "ORGANIZATION" -> {
+                            SettingsDialogRow("Sort order", sortMode) { dialog="SORT" }
+                            SettingsDialogRow("Group items", groupMode) { dialog="GROUP" }
+                            SettingsDialogRow("File filter", filterMode) { dialog="FILTER" }
+                        }
+                        "SYSTEM" -> {
+                            Text(if(allFilesAccessGranted) "Full shared-storage access is granted." else "Android restricts shared-storage browsing until access is granted.",
+                                style=MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick=onRequestAccess, modifier=Modifier.fillMaxWidth()) { Text("Manage Android storage access") }
+                        }
+                        "ABOUT" -> OutlinedButton(onClick=onAbout, modifier=Modifier.fillMaxWidth()) { Text(strings.about) }
+                    }
+                }
+            }
+        }
+    }
+    val options = when(dialog) {
+        "VIEW" -> listOf("LIST","DETAILS","TILES","CONTENT")
+        "SIZE" -> listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE")
+        "SORT" -> listOf("NAME","TYPE","SIZE","MODIFIED")
+        "GROUP" -> listOf("NONE","TYPE","DATE","FOLDERS")
+        "FILTER" -> listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES")
+        else -> emptyList()
+    }
+    if(dialog!=null) AlertDialog(onDismissRequest={dialog=null},
+        title={Text(when(dialog) { "VIEW"->"Default view"; "SIZE"->"Item size"; "SORT"->"Sort order"; "GROUP"->"Group items"; else->"File filter" })},
+        text={Column(verticalArrangement=Arrangement.spacedBy(1.dp)) {
+            options.forEach { option ->
+                TextButton(onClick={
+                    when(dialog) { "VIEW"->onViewMode(option); "SIZE"->onItemScale(option); "SORT"->onSortMode(option); "GROUP"->onGroupMode(option); "FILTER"->onFilterMode(option) }
+                    dialog=null
+                }, modifier=Modifier.fillMaxWidth()) { Text(strings.optionLabel(option), modifier=Modifier.fillMaxWidth()) }
+            }
+        }},
+        confirmButton={TextButton(onClick={dialog=null}) { Text("Close") }})
+}
+
+@Composable
+private fun SettingsDialogRow(label: String, value: String, onClick: () -> Unit) {
+    OutlinedButton(onClick=onClick, modifier=Modifier.fillMaxWidth()) {
+        Text(label, Modifier.weight(1f))
+        Text(value, color=MaterialTheme.colorScheme.primary)
     }
 }
+
 @Composable
 private fun SettingsChoice(label: String, selected: String, options: List<String>, strings: AppStrings, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
