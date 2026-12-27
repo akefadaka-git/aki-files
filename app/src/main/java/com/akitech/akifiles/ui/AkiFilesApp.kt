@@ -252,6 +252,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
         globalDiscoveryVisible = inStorage && globalDiscoveryVisible,
         statisticsVisible = inStorage && statsVisible,
         hasParentFolder = inStorage && parents.isNotEmpty(),
+        filePickerActive = inStorage && sharePickerActive,
         storageRootOpen = inStorage && rootUri != null
     )
     BackHandler(enabled = welcomeCompleted && (backAction != BackNavigationAction.EXIT_APP || activeDestination != AppDestination.STORAGE)) {
@@ -282,6 +283,10 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                 parents = parents.dropLast(1)
                 searchQuery = ""
                 selectedUris.clear()
+            }
+            BackNavigationAction.CANCEL_FILE_PICKER -> {
+                sharePickerActive = false
+                navigationState = navigationState.navigate(AppDestination.FILE_SHARE)
             }
             BackNavigationAction.RETURN_TO_STORAGE_HOME -> {
                 rootUri = null
