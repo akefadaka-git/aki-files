@@ -74,6 +74,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.navigation.AppDestination
+import com.akitech.akifiles.navigation.AppStrings
+import com.akitech.akifiles.navigation.WelcomeLanguage
+import com.akitech.akifiles.ui.designsystem.AkiPanel
+import com.akitech.akifiles.ui.designsystem.AkiPageFooter
+import com.akitech.akifiles.ui.designsystem.AkiPageHeader
+import com.akitech.akifiles.ui.designsystem.AkiLanguageSwitcher
 import com.akitech.akifiles.storage.StorageLocation
 import com.akitech.akifiles.storage.StorageStatistics
 import com.akitech.akifiles.storage.StorageCategory
@@ -98,12 +104,15 @@ internal fun initialAppDestination(): AppDestination = AppDestination.STORAGE
 @Composable
 internal fun AppShell(
     destination: AppDestination,
+    language: WelcomeLanguage,
+    onLanguageChange: (WelcomeLanguage) -> Unit,
     onDestinationSelected: (AppDestination) -> Unit,
     storageHeader: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val strings = AppStrings.forLanguage(language)
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -115,11 +124,21 @@ internal fun AppShell(
                         }
                     }
                     Text(AppIdentity.NAME, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("Private-first file workspace", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AkiPanel(Modifier.fillMaxWidth()) {
+                        Text(strings.workspaceTagline, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    AkiLanguageSwitcher(
+                        languageLabel = strings.languageLabel,
+                        englishLabel = strings.englishLanguage,
+                        amharicLabel = strings.amharicLanguage,
+                        selectedLanguage = language,
+                        onLanguageChange = onLanguageChange
+                    )
                 }
                 AppDestination.values().forEach { item ->
                     NavigationDrawerItem(
-                        label = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text(strings.destinationTitle(item), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         selected = destination == item,
                         icon = { Icon(item.icon, contentDescription = null) },
                         onClick = {
@@ -130,7 +149,7 @@ internal fun AppShell(
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                Text("LOCAL-FIRST  ·  PRIVATE BY DESIGN", Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                Text(strings.privacyFooter, Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -140,16 +159,14 @@ internal fun AppShell(
                 Column {
                     TopAppBar(
                         title = {
-                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(if (destination == AppDestination.SETTINGS) "Settings" else destination.title,
-                                    style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(destination.description, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                            }
+                            AkiPageHeader(
+                                title = strings.destinationTitle(destination),
+                                supportingText = strings.destinationDescription(destination)
+                            )
                         },
                         navigationIcon = {
                             IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                Icon(Icons.Outlined.Menu, contentDescription = "Open navigation")
+                                Icon(Icons.Outlined.Menu, contentDescription = strings.openNavigation)
                             }
                         }
                     )
@@ -157,8 +174,7 @@ internal fun AppShell(
                 }
             },
             bottomBar = {
-                Text("AKI FILES  ·  LOCAL-FIRST", Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AkiPageFooter(strings.privacyFooter)
             }
         ) { padding -> content(padding) }
     }

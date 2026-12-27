@@ -42,6 +42,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.media3.common.util.UnstableApi
 import com.akitech.akifiles.AppIdentity
 import com.akitech.akifiles.navigation.AppDestination
+import com.akitech.akifiles.navigation.AppStrings
+import com.akitech.akifiles.navigation.AppCopyKey
+import com.akitech.akifiles.navigation.WelcomeLanguage
+import com.akitech.akifiles.ui.designsystem.AkiModalHeader
 import com.akitech.akifiles.navigation.AppNavigationState
 import com.akitech.akifiles.ui.navigation.AppNavHost
 import com.akitech.akifiles.storage.BuiltInViewer
@@ -568,8 +572,8 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     if (migrationDialog) {
         AlertDialog(
             onDismissRequest = { if (!migrationBusy) migrationDialog = false },
-            title = { Text("Migrate existing vault items?") },
-            text = { Text("Each legacy item will be authenticated, re-encrypted and verified. Original encrypted data is preserved if migration is interrupted.") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MIGRATE_TITLE)) },
+            text = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MIGRATE_BODY)) },
             confirmButton = {
                 TextButton(enabled = !migrationBusy, onClick = {
                     migrationDialog = false
@@ -588,17 +592,17 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         }.onFailure { migrationMessage = it.message ?: "Migration failed; originals were preserved." }
                         migrationBusy = false
                     }
-                }) { Text(if (migrationBusy) "Migrating…" else "Migrate securely") }
+                }) { Text(if (migrationBusy) AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MIGRATING) else AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MIGRATE_ACTION)) }
             },
-            dismissButton = { TextButton(enabled = !migrationBusy, onClick = { migrationDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(enabled = !migrationBusy, onClick = { migrationDialog = false }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
     if (deleteDialog) {
         AlertDialog(
             onDismissRequest = { deleteDialog = false },
-            title = { Text("Delete selected items?") },
-            text = { Text("Ask the selected storage provider to delete " + selected.size + " item(s). This may not be undoable.") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_SELECTED)) },
+            text = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_SELECTED_BODY).replace("{count}", selected.size.toString())) },
             confirmButton = {
                 TextButton(onClick = {
                     deleteDialog = false
@@ -609,20 +613,20 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         refreshKey++
                         android.widget.Toast.makeText(context, if (failures == 0) "Delete completed." else failures.toString() + " item(s) could not be deleted.", android.widget.Toast.LENGTH_LONG).show()
                     }
-                }) { Text("Delete") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_DELETE)) }
             },
-            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
     if (createDialog) {
         AlertDialog(
             onDismissRequest = { createDialog = false },
-            title = { Text(if (createKind == "folder") "New folder" else "New file") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(if (createKind == "folder") AppCopyKey.DIALOG_NEW_FOLDER else AppCopyKey.DIALOG_NEW_FILE)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (createKind == "file") {
-                        Text("Choose file type")
+                        Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CHOOSE_FILE_TYPE))
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             listOf("TXT" to "text/plain", "MD" to "text/markdown", "CSV" to "text/csv").forEach { pair ->
                                 TextButton(onClick = {
@@ -636,7 +640,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                             }
                         }
                     }
-                    OutlinedTextField(value = createName, onValueChange = { createName = it }, singleLine = true, label = { Text("Name") })
+                    OutlinedTextField(value = createName, onValueChange = { createName = it }, singleLine = true, label = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_NAME)) })
                 }
             },
             confirmButton = {
@@ -657,17 +661,17 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         createName = ""
                         refreshKey++
                     }
-                }) { Text("Create") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CREATE)) }
             },
-            dismissButton = { TextButton(onClick = { createDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { createDialog = false }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
     renameTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Rename item") },
-            text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true, label = { Text("New name") }) },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_RENAME_ITEM)) },
+            text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true, label = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_NEW_NAME)) }) },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
@@ -677,25 +681,25 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                         selectedUris.clear()
                         refreshKey++
                     }
-                }) { Text("Save") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_SAVE)) }
             },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
     if (aboutDialog) {
-        AboutAkiFilesDialog(onDismiss = { aboutDialog = false })
+        AboutAkiFilesDialog(language = welcomeLanguage, onDismiss = { aboutDialog = false })
     }
 
     if (showVaultBrowser && vaultUnlocked) {
         AlertDialog(
             onDismissRequest = { showVaultBrowser = false },
-            title = { Text("Secure Folder") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_SECURE_FOLDER)) },
             text = {
                 Column(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Encrypted items stay inside app-private storage. Names are intentionally not exposed outside the vault.")
+                    Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_PRIVATE_NOTICE))
                     if (vaultItems.isEmpty()) {
-                        Text("No encrypted items yet.")
+                        Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_EMPTY))
                     } else {
                         LazyColumn {
                             items(vaultItems, key = { it.id }) { item ->
@@ -710,20 +714,20 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                                     TextButton(onClick = {
                                         vaultExportTarget = item.id
                                         vaultExportPicker.launch("AKI-Secure-" + item.id.take(8) + ".bin")
-                                    }) { Text("Export") }
-                                    TextButton(onClick = { vaultDeleteTarget = item.id }) { Text("Delete") }
+                                    }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_EXPORT)) }
+                                    TextButton(onClick = { vaultDeleteTarget = item.id }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_DELETE)) }
                                 }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showVaultBrowser = false }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_CLOSE)) } },
             dismissButton = {
                 TextButton(onClick = {
                     showVaultBrowser = false
                     VaultSession.lock()
-                }) { Text("Lock vault") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_LOCK)) }
             }
         )
     }
@@ -731,8 +735,8 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
     vaultDeleteTarget?.let { itemId ->
         AlertDialog(
             onDismissRequest = { vaultDeleteTarget = null },
-            title = { Text("Delete encrypted item?") },
-            text = { Text("This permanently removes the selected encrypted item after a valid authentication check.") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_ENCRYPTED)) },
+            text = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_ENCRYPTED_BODY)) },
             confirmButton = {
                 TextButton(onClick = {
                     vaultDeleteTarget = null
@@ -748,33 +752,39 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                             vaultError = it.message ?: "The secure item could not be deleted. Unlock again if the session expired."
                         }
                     }
-                }) { Text("Delete securely") }
+                }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_DELETE_SECURE)) }
             },
-            dismissButton = { TextButton(onClick = { vaultDeleteTarget = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { vaultDeleteTarget = null }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_CANCEL)) } }
         )
     }
 
     propertiesTarget?.let { item ->
         AlertDialog(
             onDismissRequest = { propertiesTarget = null },
-            title = { Text("Properties") },
+            title = { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_PROPERTIES)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PropertyLine("Name", item.name ?: "Unknown")
-                    PropertyLine("Kind", if (item.isDirectory) "Folder" else fileType(item))
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_NAME), item.name ?: "Unknown")
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_KIND), if (item.isDirectory) "Folder" else fileType(item))
                     PropertyLine("MIME", item.type ?: "Not provided")
-                    PropertyLine("Size", if (item.isDirectory) "Provider-dependent" else formatSize(item.length()))
-                    PropertyLine("Modified", if (item.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.lastModified())) else "Not provided")
-                    PropertyLine("Location", item.uri.toString())
-                    PropertyLine("Readable / writable", item.canRead().toString() + " / " + item.canWrite().toString())
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_SIZE), if (item.isDirectory) "Provider-dependent" else formatSize(item.length()))
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_MODIFIED), if (item.lastModified() > 0) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(item.lastModified())) else "Not provided")
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_LOCATION), item.uri.toString())
+                    PropertyLine(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.DIALOG_READ_WRITE), item.canRead().toString() + " / " + item.canWrite().toString())
                 }
             },
-            confirmButton = { TextButton(onClick = { propertiesTarget = null }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { propertiesTarget = null }) { Text(AppStrings.forLanguage(welcomeLanguage).text(AppCopyKey.VAULT_CLOSE)) } }
         )
     }
 
     AppShell(
         destination = activeDestination,
+        language = welcomeLanguage,
+        onLanguageChange = { selected ->
+            welcomeLanguage = selected
+            context.getSharedPreferences("aki_files_preferences", android.content.Context.MODE_PRIVATE)
+                .edit().putString("welcome_language", selected.preferenceValue).apply()
+        },
         onDestinationSelected = { destination ->
             navigationState = navigationState.navigate(destination)
             selectedUris.clear()
@@ -1199,6 +1209,7 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
             }
             AppDestination.VAULT -> VaultDashboardPage(
                 contentPadding = padding,
+                strings = AppStrings.forLanguage(welcomeLanguage),
                 unlocked = vaultUnlocked,
                 itemCount = vaultItems.size,
                 autoLockSeconds = vaultAutoLockSeconds,
@@ -1260,9 +1271,10 @@ fun AkiFilesApp(isInPictureInPictureMode: Boolean = false) {
                 { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply { data = Uri.parse("package:" + context.packageName) }
                     allFilesAccessSettings.launch(intent)
-                } }, { aboutDialog = true }, padding)
+                } }, { aboutDialog = true }, AppStrings.forLanguage(welcomeLanguage), padding)
             AppDestination.HELP -> HelpPage({ navigationState = navigationState.returnToStorage() }, { navigationState = navigationState.navigate(AppDestination.VAULT) },
-                { navigationState = navigationState.navigate(AppDestination.SETTINGS) }, { navigationState = navigationState.navigate(AppDestination.FILE_SHARE) }, padding)
+                { navigationState = navigationState.navigate(AppDestination.SETTINGS) }, { navigationState = navigationState.navigate(AppDestination.FILE_SHARE) },
+                AppStrings.forLanguage(welcomeLanguage), padding)
             }
         }
     }
@@ -2090,11 +2102,12 @@ private fun shareDocumentWithAndroid(context: android.content.Context, document:
     }
 }
 @Composable
-private fun AboutAkiFilesDialog(onDismiss: () -> Unit) {
+private fun AboutAkiFilesDialog(language: WelcomeLanguage, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val strings = AppStrings.forLanguage(language)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("About AKI FILES") },
+        title = { AkiModalHeader(title = AppStrings.forLanguage(language).about) },
         text = {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
@@ -2104,12 +2117,12 @@ private fun AboutAkiFilesDialog(onDismiss: () -> Unit) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(AppIdentity.NAME, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(AppIdentity.TAGLINE, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        Text("A private-first file workspace for storage, file management, secure Vault access and intelligent media experiences.")
+                        Text(strings.text(AppCopyKey.ABOUT_DESCRIPTION))
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("DEVELOPED BY", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(strings.text(AppCopyKey.ABOUT_DEVELOPED_BY), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         Text("Akefa Ayele Daka", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text("+251916546488")
                         Text("akefadaka@gmail.com")
@@ -2118,77 +2131,77 @@ private fun AboutAkiFilesDialog(onDismiss: () -> Unit) {
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:+251916546488")))
                                 }.onFailure {
-                                    android.widget.Toast.makeText(context, "No phone app is available.", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, strings.text(AppCopyKey.DIALOG_NO_PHONE_APP), android.widget.Toast.LENGTH_SHORT).show()
                                 }
-                            }) { Text("Call") }
+                            }) { Text(strings.text(AppCopyKey.ABOUT_CALL)) }
                             OutlinedButton(onClick = {
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:akefadaka@gmail.com")))
                                 }.onFailure {
-                                    android.widget.Toast.makeText(context, "No email app is available.", android.widget.Toast.LENGTH_SHORT).show()
+                                    android.widget.Toast.makeText(context, strings.text(AppCopyKey.DIALOG_NO_EMAIL_APP), android.widget.Toast.LENGTH_SHORT).show()
                                 }
-                            }) { Text("Email") }
+                            }) { Text(strings.text(AppCopyKey.ABOUT_EMAIL)) }
                         }
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("AKI MEDIA PLAYER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("A shared, offline-first media experience for images, animated images, video and audio. The media core is being designed for both AKI FILES integration and a future standalone AKI Media Player app.")
-                        Text("Playback and viewing remain local. Optional AI assistance is separate and must use an authorized, consent-based IROKA connection.")
+                        Text(strings.text(AppCopyKey.ABOUT_MEDIA_TITLE), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(strings.text(AppCopyKey.ABOUT_MEDIA_BODY))
+                        Text(strings.text(AppCopyKey.ABOUT_MEDIA_CONSENT))
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("PRIVACY & SECURITY", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text("Storage access follows Android permissions and user-selected locations. Vault content remains private and is not included in public media indexing, persistent queues or AI requests by default.")
+                        Text(strings.text(AppCopyKey.ABOUT_PRIVACY_TITLE), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(strings.text(AppCopyKey.ABOUT_PRIVACY_BODY))
                     }
                 }
-                Text("Version 0.1.0  •  Aki Tech PLC", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(strings.text(AppCopyKey.ABOUT_VERSION), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(strings.text(AppCopyKey.ABOUT_CLOSE)) } }
     )
 }
 
 @Composable
 private fun SettingsPage(viewMode: String, itemScale: String, sortMode: String, groupMode: String, filterMode: String, allFilesAccessGranted: Boolean,
     onViewMode: (String) -> Unit, onItemScale: (String) -> Unit, onSortMode: (String) -> Unit, onGroupMode: (String) -> Unit, onFilterMode: (String) -> Unit,
-    onRequestAccess: () -> Unit, onAbout: () -> Unit, contentPadding: PaddingValues) {
+    onRequestAccess: () -> Unit, onAbout: () -> Unit, strings: AppStrings, contentPadding: PaddingValues) {
     Column(Modifier.fillMaxSize().padding(contentPadding).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Storage preferences", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        SettingsChoice("Default view", viewMode, listOf("LIST","DETAILS","TILES","CONTENT"), onViewMode)
-        SettingsChoice("Item size", itemScale, listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE"), onItemScale)
-        SettingsChoice("Sort by", sortMode, listOf("NAME","TYPE","SIZE","MODIFIED"), onSortMode)
-        SettingsChoice("Group by", groupMode, listOf("NONE","TYPE","DATE","FOLDERS"), onGroupMode)
-        SettingsChoice("Filter", filterMode, listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES"), onFilterMode)
-        Divider(); Text("Android permissions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(if (allFilesAccessGranted) "Broad shared-storage access is available." else "Broad access is off. Folder access may still work through Android's folder picker.", style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = onRequestAccess, modifier = Modifier.fillMaxWidth()) { Text("Manage storage access") }
-        OutlinedButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text("About AKI FILES") }
+        Text(strings.text(AppCopyKey.SETTINGS_STORAGE), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_DEFAULT_VIEW), viewMode, listOf("LIST","DETAILS","TILES","CONTENT"), strings, onViewMode)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_ITEM_SIZE), itemScale, listOf("SMALL","MEDIUM","LARGE","EXTRA_LARGE"), strings, onItemScale)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_SORT), sortMode, listOf("NAME","TYPE","SIZE","MODIFIED"), strings, onSortMode)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_GROUP), groupMode, listOf("NONE","TYPE","DATE","FOLDERS"), strings, onGroupMode)
+        SettingsChoice(strings.text(AppCopyKey.SETTINGS_FILTER), filterMode, listOf("ALL","FOLDERS","FILES","IMAGES","VIDEOS","AUDIO","DOCUMENTS","ARCHIVES"), strings, onFilterMode)
+        Divider(); Text(strings.text(AppCopyKey.SETTINGS_ANDROID_PERMISSIONS), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(if (allFilesAccessGranted) strings.text(AppCopyKey.SETTINGS_ACCESS_AVAILABLE) else strings.text(AppCopyKey.SETTINGS_ACCESS_LIMITED), style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = onRequestAccess, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.SETTINGS_MANAGE_ACCESS)) }
+        OutlinedButton(onClick = onAbout, modifier = Modifier.fillMaxWidth()) { Text(strings.about) }
     }
 }
 @Composable
-private fun SettingsChoice(label: String, selected: String, options: List<String>, onSelect: (String) -> Unit) {
+private fun SettingsChoice(label: String, selected: String, options: List<String>, strings: AppStrings, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Column { Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant); Box {
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(selected.replace('_',' ').lowercase().replaceFirstChar { it.uppercase() }) }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { options.forEach { option -> DropdownMenuItem(text = { Text(option.replace('_',' ').lowercase().replaceFirstChar { it.uppercase() }) }, onClick = { onSelect(option); expanded = false }) } }
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text(strings.optionLabel(selected)) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { options.forEach { option -> DropdownMenuItem(text = { Text(strings.optionLabel(option)) }, onClick = { onSelect(option); expanded = false }) } }
     } }
 }
 @Composable
-private fun HelpPage(onStorage: () -> Unit, onVault: () -> Unit, onSettings: () -> Unit, onShare: () -> Unit, contentPadding: PaddingValues) {
+private fun HelpPage(onStorage: () -> Unit, onVault: () -> Unit, onSettings: () -> Unit, onShare: () -> Unit, strings: AppStrings, contentPadding: PaddingValues) {
     Column(Modifier.fillMaxSize().padding(contentPadding).padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        Text("Quick guide", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        HelpEntry("Browse files", "Open Storage, choose a location, then tap a folder to enter it. Long-press an item to select it.")
-        HelpEntry("Manage files", "Use View, Sort, Filter and Group. Selected items can be copied, moved, shared, renamed or deleted when the provider permits.")
-        HelpEntry("Protect private items", "Open Vault and complete device authentication before importing or managing encrypted items.")
-        HelpEntry("Share files", "Choose a file in File Share to open Android's share sheet. The destination app controls delivery.")
-        HelpEntry("Storage access", "Android may require folder selection or special access. If permission is revoked, select the location again.")
-        OutlinedButton(onClick = onStorage, modifier = Modifier.fillMaxWidth()) { Text("Open Storage") }
-        OutlinedButton(onClick = onVault, modifier = Modifier.fillMaxWidth()) { Text("Open Vault") }
-        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text("Open File Share") }
-        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text("Open Settings") }
+        Text(strings.text(AppCopyKey.HELP_QUICK_GUIDE), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        HelpEntry(strings.text(AppCopyKey.HELP_BROWSE_TITLE), strings.text(AppCopyKey.HELP_BROWSE_BODY))
+        HelpEntry(strings.text(AppCopyKey.HELP_MANAGE_TITLE), strings.text(AppCopyKey.HELP_MANAGE_BODY))
+        HelpEntry(strings.text(AppCopyKey.HELP_VAULT_TITLE), strings.text(AppCopyKey.HELP_VAULT_BODY))
+        HelpEntry(strings.text(AppCopyKey.HELP_SHARE_TITLE), strings.text(AppCopyKey.HELP_SHARE_BODY))
+        HelpEntry(strings.text(AppCopyKey.HELP_ACCESS_TITLE), strings.text(AppCopyKey.HELP_ACCESS_BODY))
+        OutlinedButton(onClick = onStorage, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_STORAGE)) }
+        OutlinedButton(onClick = onVault, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_VAULT)) }
+        OutlinedButton(onClick = onShare, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_SHARE)) }
+        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.HELP_OPEN_SETTINGS)) }
     }
 }
 @Composable private fun HelpEntry(title: String, description: String) { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, fontWeight = FontWeight.SemiBold); Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }

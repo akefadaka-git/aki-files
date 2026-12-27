@@ -41,10 +41,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.akitech.akifiles.navigation.AppCopyKey
+import com.akitech.akifiles.navigation.AppStrings
 
 @Composable
 internal fun VaultDashboardPage(
     contentPadding: PaddingValues,
+    strings: AppStrings,
     unlocked: Boolean,
     itemCount: Int,
     autoLockSeconds: Int,
@@ -104,10 +107,10 @@ internal fun VaultDashboardPage(
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Secure Vault", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(strings.text(AppCopyKey.VAULT_SECURE_TITLE), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        if (unlocked) "Vault is unlocked for this foreground session."
-                        else "A private, encrypted space protected by Android device authentication.",
+                        if (unlocked) strings.text(AppCopyKey.VAULT_UNLOCKED)
+                        else strings.text(AppCopyKey.VAULT_LOCKED_DESCRIPTION),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -116,7 +119,7 @@ internal fun VaultDashboardPage(
                         color = if (unlocked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
-                            if (unlocked) "UNLOCKED" else "LOCKED",
+                            if (unlocked) strings.text(AppCopyKey.VAULT_STATUS_UNLOCKED) else strings.text(AppCopyKey.VAULT_STATUS_LOCKED),
                             Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold
@@ -127,30 +130,30 @@ internal fun VaultDashboardPage(
         }
 
         TabRow(selectedTabIndex = selectedSection) {
-            Tab(selected = selectedSection == 0, onClick = { selectedSection = 0 }, text = { Text("Overview") })
-            Tab(selected = selectedSection == 1, onClick = { selectedSection = 1 }, text = { Text("Security & settings") })
+            Tab(selected = selectedSection == 0, onClick = { selectedSection = 0 }, text = { Text(strings.text(AppCopyKey.VAULT_OVERVIEW)) })
+            Tab(selected = selectedSection == 1, onClick = { selectedSection = 1 }, text = { Text(strings.text(AppCopyKey.VAULT_SECURITY_SETTINGS)) })
         }
 
         AnimatedVisibility(visible = selectedSection == 0, enter = fadeIn() + expandVertically()) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("Your private space", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(strings.text(AppCopyKey.VAULT_PRIVATE_SPACE), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (unlocked) "$itemCount encrypted item(s) are stored in the Vault."
-                            else "Authenticate before viewing, importing, exporting or managing encrypted items.",
+                            if (unlocked) strings.text(AppCopyKey.VAULT_ITEMS_COUNT).replace("{count}", itemCount.toString())
+                            else strings.text(AppCopyKey.VAULT_AUTH_REQUIRED),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (unlocked) {
-                            Button(onClick = onOpenVault, modifier = Modifier.fillMaxWidth()) { Text("Open Vault items") }
+                            Button(onClick = onOpenVault, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.VAULT_OPEN_ITEMS)) }
                             OutlinedButton(onClick = onImport, enabled = !importBusy, modifier = Modifier.fillMaxWidth()) {
-                                Text(if (importBusy) "Encrypting selected files…" else "Add files to Vault")
+                                Text(if (importBusy) strings.text(AppCopyKey.VAULT_ENCRYPTING) else strings.text(AppCopyKey.VAULT_ADD_FILES))
                             }
-                            OutlinedButton(onClick = onLock, modifier = Modifier.fillMaxWidth()) { Text("Lock Vault now") }
+                            OutlinedButton(onClick = onLock, modifier = Modifier.fillMaxWidth()) { Text(strings.text(AppCopyKey.VAULT_LOCK_NOW)) }
                         } else {
                             Button(onClick = onUnlock, modifier = Modifier.fillMaxWidth()) {
-                                Text("Unlock with biometrics or device PIN / password")
+                                Text(strings.text(AppCopyKey.VAULT_UNLOCK_ACTION))
                             }
                         }
                     }
@@ -163,11 +166,11 @@ internal fun VaultDashboardPage(
                 if (legacyAvailable) {
                     OutlinedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Legacy Vault data detected", fontWeight = FontWeight.SemiBold)
-                            Text("Migrate existing encrypted items to the current protected storage format. Original data is retained if migration cannot be completed safely.",
+                            Text(strings.text(AppCopyKey.VAULT_LEGACY_TITLE), fontWeight = FontWeight.SemiBold)
+                            Text(strings.text(AppCopyKey.VAULT_LEGACY_BODY),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             OutlinedButton(onClick = onMigrate, enabled = !migrationBusy) {
-                                Text(if (migrationBusy) "Migration in progress…" else "Review and migrate")
+                                Text(if (migrationBusy) strings.text(AppCopyKey.VAULT_MIGRATING) else strings.text(AppCopyKey.VAULT_REVIEW_MIGRATE))
                             }
                         }
                     }
@@ -179,17 +182,17 @@ internal fun VaultDashboardPage(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Authentication", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Unlock uses Android BiometricPrompt where supported, with the device credential option. On older Android versions, secure device PIN, password or pattern confirmation is used.",
+                        Text(strings.text(AppCopyKey.VAULT_AUTHENTICATION), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(strings.text(AppCopyKey.VAULT_AUTH_BODY) + if (strings == AppStrings.Amharic) " በአሮጌ የAndroid ስሪቶች ላይ የመሣሪያ PIN፣ የይለፍ ቃል ወይም ንድፍ ማረጋገጫ ይጠቀሙ።" else " On older Android versions, secure device PIN, password or pattern confirmation is used.",
                             style = MaterialTheme.typography.bodyMedium)
-                        Text("AKI FILES does not store a separate Vault password or bypass Android authentication.",
+                        Text(strings.text(AppCopyKey.VAULT_NO_PASSWORD),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Automatic locking", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Lock after this period while the Vault is open. Leaving AKI FILES locks the Vault immediately.",
+                        Text(strings.text(AppCopyKey.VAULT_AUTO_LOCK), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(strings.text(AppCopyKey.VAULT_AUTO_LOCK_BODY),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(5, 15, 30).forEach { seconds ->
@@ -200,14 +203,14 @@ internal fun VaultDashboardPage(
                                 }
                             }
                         }
-                        Text("The in-app timeout never extends the Android Keystore authentication window.",
+                        Text(strings.text(AppCopyKey.VAULT_KEYSTORE_NOTE),
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Data protection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text("Vault files remain encrypted with a non-exportable Android Keystore key. If authentication or key access fails, the Vault fails closed and preserves encrypted data.",
+                        Text(strings.text(AppCopyKey.VAULT_DATA_PROTECTION), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(strings.text(AppCopyKey.VAULT_DATA_PROTECTION_BODY),
                             style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -223,7 +226,7 @@ internal fun VaultDashboardPage(
         if (migrationBusy) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                Text("Protecting your existing Vault data…", style = MaterialTheme.typography.bodySmall)
+                Text((if (strings == AppStrings.Amharic) "ያለውን የካዝና ውሂብ በመጠበቅ ላይ…" else "Protecting your existing Vault data…"), style = MaterialTheme.typography.bodySmall)
             }
         }
         Spacer(Modifier.height(8.dp))
