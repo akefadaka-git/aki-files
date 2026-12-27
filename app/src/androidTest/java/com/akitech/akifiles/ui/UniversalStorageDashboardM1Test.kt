@@ -35,10 +35,11 @@ class UniversalStorageDashboardM1Test {
             }
         }
 
-        composeRule.onNodeWithText("Your storage, clearly organized").assertIsDisplayed()
-        composeRule.onNodeWithText("No storage locations are available yet. Refresh discovery or review Android storage access.").assertIsDisplayed()
-        composeRule.onNodeWithText("Storage analysis is not available yet").assertIsDisplayed()
-        composeRule.onNodeWithText("QUICK ACCESS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AKI FILES").assertIsDisplayed()
+        composeRule.onNodeWithText("No storage devices discovered").assertIsDisplayed()
+        composeRule.onNodeWithText("Open Storage to grant access or add a folder.").assertIsDisplayed()
+        composeRule.onNodeWithText("Analysis not run yet").assertIsDisplayed()
+        composeRule.onNodeWithText("BROWSE FILES").performScrollTo().assertIsDisplayed()
     }
 
     @Test
